@@ -160,6 +160,12 @@ export const api = {
   order(id) {
     return request('/member/orders/' + id)
   },
+  pickupQr(id) {
+    return request('/member/orders/' + id + '/pickup-qr')
+  },
+  logistics(orderId) {
+    return request('/member/orders/' + orderId + '/logistics')
+  },
   payOrder(id) {
     return request('/member/payments/orders/' + id + '/pay', { method: 'POST', data: {} })
   },
@@ -174,5 +180,111 @@ export const api = {
   },
   cancelAfterSale(id) {
     return request('/member/after-sales/' + id + '/cancel', { method: 'POST', data: {} })
+  },
+  submitAfterSaleReturn(id, payload) {
+    return request('/member/after-sales/' + id + '/return-shipment', { method: 'POST', data: payload })
+  },
+  favorites() {
+    return request('/member/favorites')
+  },
+  addFavorite(productId) {
+    return request('/member/favorites/' + productId, { method: 'POST', data: {} })
+  },
+  removeFavorite(productId) {
+    return request('/member/favorites/' + productId, { method: 'DELETE' })
+  },
+  reviews(productId) {
+    return request('/member/products/' + productId + '/reviews')
+  },
+  createReview(payload) {
+    return request('/member/reviews', { method: 'POST', data: payload })
+  },
+  serviceConversation() {
+    return request('/member/service-conversation')
+  },
+  sendServiceMessage(content) {
+    return request('/member/service-conversation/messages', { method: 'POST', data: { content } })
+  },
+  invoices() {
+    return request('/member/invoices')
+  },
+  requestInvoice(payload) {
+    return request('/member/invoices', { method: 'POST', data: payload })
+  },
+  membership() {
+    return request('/member/membership')
+  },
+  memberLevels() {
+    return request('/member/levels')
+  },
+  pointsProducts() {
+    return request('/member/points-products')
+  },
+  redeemPointsProduct(id) {
+    return request('/member/points-products/' + id + '/redeem', { method: 'POST', data: {} })
+  },
+  pointsRedemptions() {
+    return request('/member/points-redemptions')
+  },
+  marketingMessages() {
+    return request('/member/marketing-messages')
+  },
+  notifications() {
+    return request('/member/notifications')
+  },
+  notificationUnreadCount() {
+    return request('/member/notifications/unread-count')
+  },
+  readNotification(id) {
+    return request('/member/notifications/' + id + '/read', { method: 'POST', data: {} })
+  },
+  readAllNotifications() {
+    return request('/member/notifications/read-all', { method: 'POST', data: {} })
+  },
+  privacyPolicy() {
+    return request('/member/privacy/policy')
+  },
+  savePrivacyConsent(payload) {
+    return request('/member/privacy/consent', { method: 'POST', data: payload })
+  },
+  storefront() {
+    return request('/member/storefront')
+  },
+  storePage(slug) {
+    return request('/member/store-pages/' + encodeURIComponent(slug))
+  },
+  contentPost(id) {
+    return request('/member/content-posts/' + id)
+  },
+  marketingActivities() {
+    return request('/member/marketing-activities')
+  },
+  fullReductions() {
+    return request('/member/full-reductions')
+  },
+  startBargain(id) {
+    return request('/member/marketing-activities/' + id + '/bargain/start', { method: 'POST', data: {} })
+  },
+  startSeckill(activityId, payload, idempotencyKey) {
+    return request('/member/seckill/' + activityId + '/orders', {
+      method: 'POST',
+      data: payload,
+      header: { 'Idempotency-Key': idempotencyKey }
+    })
+  },
+  seckillRequest(requestNo) {
+    return request('/member/seckill/requests/' + encodeURIComponent(requestNo))
+  },
+  helpBargain(participationId) {
+    return request('/member/bargains/' + participationId + '/help', { method: 'POST', data: {} })
+  },
+  leaderAccount() {
+    return request('/member/leader-account')
+  },
+  leaderWithdrawals() {
+    return request('/member/leader-withdrawals')
+  },
+  requestLeaderWithdrawal(payload) {
+    return request('/member/leader-withdrawals', { method: 'POST', data: payload })
   }
 }

@@ -36,13 +36,22 @@ function logout() {
       <view class="menu-row" @click="uni.switchTab({ url: '/pages/orders/orders' })"><text>我的订单</text><text>→</text></view>
       <view class="menu-row" @click="uni.navigateTo({ url: '/pages/cart/cart' })"><text>购物车</text><text>→</text></view>
       <view class="menu-row" @click="uni.navigateTo({ url: '/pages/coupons/coupons' })"><text>优惠券</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/membership/membership' })"><text>会员中心 · 积分商城</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/marketing/marketing' })"><text>限时活动</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/favorites/favorites' })"><text>我的收藏</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/reviews/reviews' })"><text>商品评价</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/customer-service/customer-service' })"><text>在线客服</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/notifications/notifications' })"><text>消息中心</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/privacy/privacy' })"><text>隐私与授权</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/invoices/invoices' })"><text>电子发票</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/leader-wallet/leader-wallet' })"><text>团长钱包</text><text>→</text></view>
       <view class="menu-row" @click="uni.navigateTo({ url: '/pages/appointments/appointments' })"><text>预约服务</text><text>→</text></view>
       <view class="menu-row" @click="uni.navigateTo({ url: '/pages/forms/forms' })"><text>问卷反馈</text><text>→</text></view>
       <view class="menu-row" @click="uni.navigateTo({ url: '/pages/after-sales/after-sales' })"><text>售后服务</text><text>→</text></view>
       <view class="menu-row" @click="uni.switchTab({ url: '/pages/products/products' })"><text>社区好物</text><text>→</text></view>
       <view class="menu-row" @click="logout"><text class="danger">退出登录</text><text>↗</text></view>
     </view>
-    <view class="soft-note">当前使用模拟登录与模拟支付；商品、库存、优惠券、团购、自提和售后已进入交易闭环。</view>
+    <view class="soft-note">会员权益、积分兑换、活动价、自提核销、售后时效和电子发票均已接入交易链路。</view>
   </view>
 </template>
 
