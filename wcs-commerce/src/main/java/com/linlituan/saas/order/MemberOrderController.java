@@ -55,7 +55,8 @@ public class MemberOrderController {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
         List<OrderDtos.ItemView> itemViews = items.findByOrderId(order.getId()).stream()
                 .map(item -> new OrderDtos.ItemView(item.getProductId(), item.getProductName(),
-                        item.getUnitPriceCent(), item.getQuantity(), item.getSubtotalCent()))
+                        item.getSkuId(), item.getSkuName(), item.getUnitPriceCent(),
+                        item.getQuantity(), item.getSubtotalCent()))
                 .toList();
         String memberName = members.findByIdAndTenantId(context.userId(), context.tenantId())
                 .map(Member::getNickname).orElse("会员");

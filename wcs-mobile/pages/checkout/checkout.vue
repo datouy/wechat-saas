@@ -15,6 +15,7 @@ const selectedCouponLabel = ref('不使用优惠券')
 const remark = ref('')
 const fromCart = ref(false)
 const groupBuyId = ref('')
+const groupBuySessionId = ref('')
 const submitting = ref(false)
 const idempotencyKey = ref(newIdempotencyKey())
 const couponOptions = computed(() => ['不使用优惠券', ...coupons.value.filter(item => item.status === 'UNUSED').map(item => `${item.name}（减${money(item.amountCent)}）`)])
@@ -55,6 +56,7 @@ async function submit() {
       remark: remark.value,
       couponId: selectedCoupon.value || null,
       groupBuyId: groupBuyId.value || null,
+      groupBuySessionId: groupBuySessionId.value || null,
       deliveryType: deliveryType.value,
       pickupPointId: deliveryType.value === 'PICKUP' ? Number(selectedPickup.value) : null,
       addressId: deliveryType.value === 'HOME' ? Number(selectedAddress.value) : null
@@ -74,10 +76,11 @@ async function submit() {
 onLoad(async options => {
   fromCart.value = options.fromCart === '1'
   groupBuyId.value = options.groupBuyId || ''
+  groupBuySessionId.value = options.groupBuySessionId || ''
   if (fromCart.value) {
     lines.value = uni.getStorageSync('checkout_lines') || []
   } else if (options.productId) {
-    lines.value = [{ productId: Number(options.productId), quantity: Number(options.quantity || 1) }]
+    lines.value = [{ productId: Number(options.productId), skuId: options.skuId ? Number(options.skuId) : null, quantity: Number(options.quantity || 1) }]
   }
   await load()
 })

@@ -20,6 +20,7 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const adminItems: CommandItem[] = [
   { label: '今天', path: '/dashboard', hint: '经营总览' },
   { label: '商品', path: '/products', hint: '商品与库存' },
+  { label: '分类', path: '/categories', hint: '多级分类与排序' },
   { label: '订单', path: '/orders', hint: '订单履约' },
   { label: '客户', path: '/members', hint: '会员与积分' },
   { label: '员工账号', path: '/users', hint: '角色、账号和密码重置', ownerOnly: true },
@@ -28,6 +29,7 @@ const adminItems: CommandItem[] = [
   { label: '审计', path: '/audit', hint: '操作留痕' },
   { label: '优惠券', path: '/coupons', hint: '满减与领取' },
   { label: '团购', path: '/group-buys', hint: '成团活动' },
+  { label: '榜单', path: '/rankings', hint: '商品、团长、会员与社区榜' },
   { label: '社区运营', path: '/community', hint: '自提点、团长、配送与售后' },
   { label: '问卷', path: '/forms', hint: '表单与统计' },
   { label: '预约', path: '/appointments', hint: '服务与时段' },

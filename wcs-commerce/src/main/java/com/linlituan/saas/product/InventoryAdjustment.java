@@ -29,6 +29,11 @@ public class InventoryAdjustment {
     @Column(nullable = false)
     private Long productId;
 
+    private Long skuId;
+
+    @Column(length = 160)
+    private String skuName;
+
     @Column(nullable = false, length = 80)
     private String productName;
 

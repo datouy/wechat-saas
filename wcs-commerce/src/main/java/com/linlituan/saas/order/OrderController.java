@@ -66,7 +66,8 @@ public class OrderController {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
         List<OrderDtos.ItemView> items = orderItems.findByOrderId(order.getId()).stream()
                 .map(item -> new OrderDtos.ItemView(item.getProductId(), item.getProductName(),
-                        item.getUnitPriceCent(), item.getQuantity(), item.getSubtotalCent()))
+                        item.getSkuId(), item.getSkuName(), item.getUnitPriceCent(),
+                        item.getQuantity(), item.getSubtotalCent()))
                 .toList();
         List<OrderDtos.RefundView> refundRows = refunds.findByTenantIdAndOrderIdOrderByCreatedAtDesc(tenantId, id).stream()
                 .map(item -> new OrderDtos.RefundView(item.getId(), item.getRefundNo(), item.getAmountCent(),

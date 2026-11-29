@@ -4,34 +4,48 @@ import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.product.Product;
 import com.linlituan.saas.product.ProductRepository;
+import com.linlituan.saas.product.ProductSku;
+import com.linlituan.saas.product.ProductSkuRepository;
+import com.linlituan.saas.product.ProductBehaviorService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Service
 public class CartService {
     private final CartItemRepository cart;
     private final ProductRepository products;
+    private final ProductSkuRepository skus;
     private final MemberRepository members;
+    private final ProductBehaviorService behavior;
 
-    public CartService(CartItemRepository cart, ProductRepository products, MemberRepository members) {
+    public CartService(CartItemRepository cart, ProductRepository products,
+                       ProductSkuRepository skus, MemberRepository members,
+                       ProductBehaviorService behavior) {
         this.cart = cart;
         this.products = products;
+        this.skus = skus;
         this.members = members;
+        this.behavior = behavior;
     }
 
     public List<CartDtos.CartView> list(Long tenantId, Long memberId) {
         List<CartItem> rows = cart.findByTenantIdAndMemberIdOrderByCreatedAtDesc(tenantId, memberId);
         if (rows.isEmpty()) return List.of();
-        Map<Long, Product> productMap = products.findByIdInAndTenantId(
-                        rows.stream().map(CartItem::getProductId).toList(), tenantId).stream()
-                .collect(Collectors.toMap(Product::getId, Function.identity()));
-        return rows.stream().map(item -> toView(item, productMap.get(item.getProductId()))).toList();
+        Map<Long, Product> productMap = new HashMap<>();
+        products.findByIdInAndTenantId(rows.stream().map(CartItem::getProductId).distinct().toList(), tenantId)
+                .forEach(product -> productMap.put(product.getId(), product));
+        Map<Long, ProductSku> skuMap = new HashMap<>();
+        for (Product product : productMap.values()) {
+            skus.findByTenantIdAndProductIdOrderByIdAsc(tenantId, product.getId())
+                    .forEach(sku -> skuMap.put(sku.getId(), sku));
+        }
+        return rows.stream().map(item -> toView(item, productMap.get(item.getProductId()),
+                skuMap.get(item.getSkuId()))).toList();
     }
 
     @Transactional
@@ -43,18 +57,20 @@ public class CartService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会员不存在"));
         Product product = products.findByIdAndTenantIdAndOnSaleTrue(request.productId(), tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在或已下架"));
+        ProductSku sku = resolveSku(tenantId, product, request.skuId());
         int quantity = Math.max(1, request.quantity() == null ? 1 : request.quantity());
-        CartItem item = cart.findByTenantIdAndMemberIdAndProductId(tenantId, memberId, product.getId())
+        CartItem item = cart.findByTenantIdAndMemberIdAndSkuId(tenantId, memberId, sku.getId())
                 .orElseGet(CartItem::new);
         item.setTenantId(tenantId);
         item.setMemberId(memberId);
         item.setProductId(product.getId());
+        item.setSkuId(sku.getId());
         int target = quantity + (item.getId() == null ? 0 : item.getQuantity());
-        if (target > product.getStock()) {
-            throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "库存不足");
-        }
+        if (target > sku.getStock()) throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "SKU 库存不足");
         item.setQuantity(target);
-        return toView(cart.save(item), product);
+        CartItem saved = cart.save(item);
+        behavior.recordCartAdd(tenantId, memberId, product.getId(), sku.getId(), quantity);
+        return toView(saved, product, sku);
     }
 
     @Transactional
@@ -62,12 +78,18 @@ public class CartService {
         CartItem item = requireItem(tenantId, memberId, id);
         Product product = products.findByIdAndTenantIdAndOnSaleTrue(item.getProductId(), tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "PRODUCT_OFFLINE", "商品已下架"));
+        ProductSku sku = request != null && request.skuId() != null
+                ? resolveSku(tenantId, product, request.skuId()) : requireSku(tenantId, product, item.getSkuId());
         int quantity = request == null || request.quantity() == null ? 1 : Math.max(1, request.quantity());
-        if (quantity > product.getStock()) {
-            throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "库存不足");
+        if (quantity > sku.getStock()) throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "SKU 库存不足");
+        if (!sku.getId().equals(item.getSkuId())) {
+            cart.findByTenantIdAndMemberIdAndSkuId(tenantId, memberId, sku.getId()).ifPresent(existing -> {
+                throw new ApiException(HttpStatus.CONFLICT, "CART_SKU_EXISTS", "该规格已在购物车中");
+            });
         }
+        item.setSkuId(sku.getId());
         item.setQuantity(quantity);
-        return toView(cart.save(item), product);
+        return toView(cart.save(item), product, sku);
     }
 
     @Transactional
@@ -85,12 +107,45 @@ public class CartService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "购物车商品不存在"));
     }
 
-    private CartDtos.CartView toView(CartItem item, Product product) {
+    private ProductSku resolveSku(Long tenantId, Product product, Long skuId) {
+        if (skuId == null) {
+            return skus.findFirstByTenantIdAndProductIdAndEnabledTrueOrderByIdAsc(tenantId, product.getId())
+                    .orElseGet(() -> createDefaultSku(product));
+        }
+        return requireSku(tenantId, product, skuId);
+    }
+
+    private ProductSku requireSku(Long tenantId, Product product, Long skuId) {
+        if (skuId == null) return resolveSku(tenantId, product, null);
+        return skus.findByIdAndTenantIdAndProductId(skuId, tenantId, product.getId())
+                .filter(sku -> Boolean.TRUE.equals(sku.getEnabled()))
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "SKU_INVALID", "商品规格不存在"));
+    }
+
+    private ProductSku createDefaultSku(Product product) {
+        ProductSku sku = new ProductSku();
+        sku.setTenantId(product.getTenantId());
+        sku.setProductId(product.getId());
+        sku.setSkuCode("DEFAULT-" + product.getId());
+        sku.setSpecJson("{}");
+        sku.setSpecName("默认规格");
+        sku.setPriceCent(product.getPriceCent());
+        sku.setOriginalPriceCent(product.getOriginalPriceCent());
+        sku.setStock(product.getStock());
+        sku.setSales(product.getSales());
+        sku.setImageUrl(product.getImageUrl());
+        sku.setEnabled(true);
+        return skus.save(sku);
+    }
+
+    private CartDtos.CartView toView(CartItem item, Product product, ProductSku sku) {
         String name = product == null ? "商品已删除" : product.getName();
-        long price = product == null ? 0 : product.getPriceCent();
-        return new CartDtos.CartView(item.getId(), item.getProductId(), name,
-                product == null ? "" : product.getImageUrl(), price, item.getQuantity(),
-                price * item.getQuantity(), product == null ? 0 : product.getStock(),
-                product != null && Boolean.TRUE.equals(product.getOnSale()));
+        long price = sku == null ? (product == null ? 0 : product.getPriceCent()) : sku.getPriceCent();
+        int stock = sku == null ? (product == null ? 0 : product.getStock()) : sku.getStock();
+        return new CartDtos.CartView(item.getId(), item.getProductId(), item.getSkuId(),
+                sku == null ? "默认规格" : sku.getSpecName(), name, product == null ? "" : product.getImageUrl(),
+                price, item.getQuantity(), price * item.getQuantity(), stock,
+                product != null && sku != null && Boolean.TRUE.equals(product.getOnSale())
+                        && Boolean.TRUE.equals(sku.getEnabled()));
     }
 }

@@ -60,6 +60,13 @@ app:
   refund:
     poll-ms: 60000
     initial-delay-ms: 60000
+  group-buy:
+    poll-ms: 60000
+    initial-delay-ms: 60000
+  order:
+    expire-minutes: 30
+    poll-ms: 60000
+    initial-delay-ms: 60000
   cors:
     allowed-origins: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174
   seed:

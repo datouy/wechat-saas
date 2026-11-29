@@ -47,10 +47,26 @@ export const api = {
   products(params = {}) {
     const query = new URLSearchParams({ page: String(params.page || 1), size: String(params.size || 20) })
     if (params.keyword) query.set('keyword', params.keyword)
+    if (params.categoryId) query.set('categoryId', String(params.categoryId))
+    if (params.sort) query.set('sort', params.sort)
     return request('/member/products?' + query.toString())
   },
   product(id) {
     return request('/member/products/' + id)
+  },
+  productCategories() {
+    return request('/member/product-categories')
+  },
+  hotProducts(days = 7, limit = 10) {
+    return request('/member/discovery/hot?days=' + days + '&limit=' + limit)
+  },
+  recommendations(limit = 10) {
+    return request('/member/discovery/recommendations?limit=' + limit)
+  },
+  ranking(type, days) {
+    const query = new URLSearchParams({ type })
+    if (days) query.set('days', String(days))
+    return request('/member/rankings?' + query.toString())
   },
   coupons() {
     return request('/member/coupons')
@@ -66,6 +82,15 @@ export const api = {
   },
   joinGroupBuy(id) {
     return request('/member/group-buys/' + id + '/join', { method: 'POST', data: {} })
+  },
+  startGroupBuy(id) {
+    return request('/member/group-buys/' + id + '/sessions', { method: 'POST', data: {} })
+  },
+  joinGroupSession(id) {
+    return request('/member/group-buys/sessions/' + id + '/join', { method: 'POST', data: {} })
+  },
+  joinGroupInvite(code) {
+    return request('/member/group-buys/invites/' + encodeURIComponent(code) + '/join', { method: 'POST', data: {} })
   },
   subscriptions() {
     return request('/member/subscriptions')
@@ -110,8 +135,8 @@ export const api = {
   cart() {
     return request('/member/cart')
   },
-  addToCart(productId, quantity = 1) {
-    return request('/member/cart', { method: 'POST', data: { productId, quantity } })
+  addToCart(productId, skuId, quantity = 1) {
+    return request('/member/cart', { method: 'POST', data: { productId, skuId, quantity } })
   },
   updateCartItem(id, quantity) {
     return request('/member/cart/' + id, { method: 'PUT', data: { quantity } })

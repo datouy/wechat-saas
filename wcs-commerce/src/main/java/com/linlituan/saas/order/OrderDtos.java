@@ -25,7 +25,7 @@ public final class OrderDtos {
                             String receiverPhone, String deliveryAddress) {
     }
 
-    public record ItemView(Long productId, String productName, Long unitPriceCent,
+    public record ItemView(Long productId, String productName, Long skuId, String skuName, Long unitPriceCent,
                            Integer quantity, Long subtotalCent) {
     }
 

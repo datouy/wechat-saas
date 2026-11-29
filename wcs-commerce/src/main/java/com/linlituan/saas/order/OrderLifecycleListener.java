@@ -6,4 +6,7 @@ public interface OrderLifecycleListener {
 
     default void onRefunded(Order order, long refundAmountCent, boolean fullRefund) {
     }
+
+    default void onCancelled(Order order) {
+    }
 }

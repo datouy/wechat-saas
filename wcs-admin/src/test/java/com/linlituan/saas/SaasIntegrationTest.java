@@ -10,6 +10,8 @@ import com.linlituan.saas.community.Community;
 import com.linlituan.saas.community.CommunityRepository;
 import com.linlituan.saas.community.PickupPoint;
 import com.linlituan.saas.community.PickupPointRepository;
+import com.linlituan.saas.cart.CartDtos;
+import com.linlituan.saas.cart.CartService;
 import com.linlituan.saas.coupon.Coupon;
 import com.linlituan.saas.coupon.CouponDtos;
 import com.linlituan.saas.coupon.CouponRepository;
@@ -18,6 +20,8 @@ import com.linlituan.saas.coupon.CouponTemplate;
 import com.linlituan.saas.coupon.CouponTemplateRepository;
 import com.linlituan.saas.groupbuy.GroupBuyDtos;
 import com.linlituan.saas.groupbuy.GroupBuyService;
+import com.linlituan.saas.groupbuy.GroupBuyExpiryWorker;
+import com.linlituan.saas.groupbuy.GroupBuySessionRepository;
 import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.order.MemberOrderDtos;
@@ -26,7 +30,18 @@ import com.linlituan.saas.order.OrderRefund;
 import com.linlituan.saas.order.OrderRepository;
 import com.linlituan.saas.order.OrderService;
 import com.linlituan.saas.product.Product;
+import com.linlituan.saas.product.ProductCategoryDtos;
+import com.linlituan.saas.product.ProductCategoryService;
+import com.linlituan.saas.product.ProductBehaviorEventRepository;
+import com.linlituan.saas.product.ProductBehaviorService;
+import com.linlituan.saas.product.ProductDiscoveryService;
+import com.linlituan.saas.product.ProductDtos;
+import com.linlituan.saas.product.ProductMetricDailyRepository;
 import com.linlituan.saas.product.ProductRepository;
+import com.linlituan.saas.product.ProductSearchService;
+import com.linlituan.saas.product.ProductService;
+import com.linlituan.saas.product.ProductSkuRepository;
+import com.linlituan.saas.ranking.RankingService;
 import com.linlituan.saas.security.JwtService;
 import com.linlituan.saas.security.TenantContext;
 import com.linlituan.saas.tenant.Tenant;
@@ -52,6 +67,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -72,12 +88,24 @@ class SaasIntegrationTest {
     @Autowired private UserAccountRepository users;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private ProductRepository products;
+    @Autowired private ProductService productService;
+    @Autowired private ProductCategoryService productCategories;
+    @Autowired private ProductSearchService productSearch;
+    @Autowired private ProductSkuRepository productSkus;
+    @Autowired private ProductBehaviorService productBehavior;
+    @Autowired private ProductBehaviorEventRepository behaviorEvents;
+    @Autowired private ProductMetricDailyRepository productMetrics;
+    @Autowired private ProductDiscoveryService discovery;
+    @Autowired private RankingService rankings;
+    @Autowired private CartService cartService;
     @Autowired private CommunityRepository communities;
     @Autowired private PickupPointRepository pickupPoints;
     @Autowired private CouponTemplateRepository couponTemplates;
     @Autowired private CouponRepository coupons;
     @Autowired private CouponService couponService;
     @Autowired private GroupBuyService groupBuyService;
+    @Autowired private GroupBuyExpiryWorker groupBuyExpiryWorker;
+    @Autowired private GroupBuySessionRepository groupBuySessions;
     @Autowired private OrderService orderService;
     @Autowired private OrderRepository orders;
     @Autowired private AppointmentService appointmentService;
@@ -166,12 +194,122 @@ class SaasIntegrationTest {
                 null, null, null, null, null, null, null, null, null, null, false, true));
         setMemberContext(member, tenant);
         Order order = orderService.createForMember(tenant.getId(), member.getId(),
-                new MemberOrderDtos.CreateRequest(List.of(new MemberOrderDtos.ItemRequest(product.getId(), 1)),
-                        "", null, null, "PICKUP", point.getId(), null), "real-payment-idem");
+                new MemberOrderDtos.CreateRequest(List.of(new MemberOrderDtos.ItemRequest(product.getId(), null, 1)),
+                        "", null, null, "PICKUP", point.getId(), null, null), "real-payment-idem");
         assertEquals("WECHAT", order.getPaymentMode());
         ApiException error = assertThrows(ApiException.class,
                 () -> wechatPayments.pay(tenant.getId(), member.getId(), order.getId()));
         assertEquals("PAYMENT_DISABLED", error.getCode());
+    }
+
+    @Test
+    void productCenterManagesCategorySkuSearchAndRichContent() {
+        Tenant tenant = tenant("product-center-tenant", "ACTIVE");
+        UserAccount owner = user(tenant, "product-owner", "OWNER");
+        TenantContext.set(new TenantContext.Context(owner.getId(), tenant.getId(), owner.getUsername(), "OWNER"));
+        var parent = productCategories.create(tenant.getId(),
+                new ProductCategoryDtos.Request(null, "生鲜", null, 1, true));
+        var child = productCategories.create(tenant.getId(),
+                new ProductCategoryDtos.Request(parent.id(), "水果", null, 1, true));
+        ProductDtos.SpecRequest color = new ProductDtos.SpecRequest("颜色", List.of("红", "青"));
+        Product created = productService.create(tenant.getId(), new ProductDtos.CreateRequest(
+                "脆甜苹果", "社区果园直采", null, child.id(),
+                "<p>产地直发</p><script>alert(1)</script>", List.of("https://example.com/a.jpg"), "箱",
+                1990L, 2390L, 5, true, List.of(color),
+                List.of(new ProductDtos.SkuRequest(null, "APPLE-RED", Map.of("颜色", "红"),
+                                1990L, 2390L, 3, null, true),
+                        new ProductDtos.SkuRequest(null, "APPLE-GREEN", Map.of("颜色", "青"),
+                                2190L, 2590L, 2, null, true))));
+
+        var detail = productService.detailView(created);
+        assertEquals(2, detail.skus().size());
+        assertEquals("红 / 青", String.join(" / ", detail.specs().get(0).values()));
+        assertTrue(detail.detailHtml().contains("产地直发"));
+        assertFalse(detail.detailHtml().contains("script"));
+        assertEquals(5, productSkus.findByTenantIdAndProductIdOrderByIdAsc(tenant.getId(), created.getId()).stream()
+                .mapToInt(sku -> sku.getStock()).sum());
+
+        Member cartMember = member(tenant, "product-cart-openid");
+        setMemberContext(cartMember, tenant);
+        cartService.add(tenant.getId(), cartMember.getId(),
+                new CartDtos.AddRequest(created.getId(), detail.skus().get(0).id(), 1));
+        cartService.add(tenant.getId(), cartMember.getId(),
+                new CartDtos.AddRequest(created.getId(), detail.skus().get(1).id(), 1));
+        assertEquals(2, cartService.list(tenant.getId(), cartMember.getId()).size());
+
+        var page = productSearch.search(tenant.getId(), "苹果", parent.id(), "price_desc", 1, 20,
+                false, null, false);
+        assertEquals(1, page.totalElements());
+        assertEquals("脆甜苹果", page.content().get(0).name());
+    }
+
+    @Test
+    void behaviorEventsDriveHotRecommendationsAndProductRanking() {
+        Tenant tenant = tenant("behavior-tenant", "ACTIVE");
+        Member member = member(tenant, "behavior-openid");
+        UserAccount owner = user(tenant, "behavior-owner", "OWNER");
+        PickupPoint point = pickup(tenant);
+        TenantContext.set(new TenantContext.Context(owner.getId(), tenant.getId(), owner.getUsername(), "OWNER"));
+        var category = productCategories.create(tenant.getId(),
+                new ProductCategoryDtos.Request(null, "社区食品", null, 1, true));
+        Product first = productService.create(tenant.getId(), new ProductDtos.CreateRequest(
+                "积分测试面包", "早餐", null, category.id(), null, List.of(), "袋",
+                5000L, 5000L, 10, true, List.of(), List.of()));
+        Product second = productService.create(tenant.getId(), new ProductDtos.CreateRequest(
+                "推荐测试牛奶", "早餐搭配", null, category.id(), null, List.of(), "瓶",
+                1800L, 1800L, 10, true, List.of(), List.of()));
+        setMemberContext(member, tenant);
+        Order order = orderService.createForMember(tenant.getId(), member.getId(),
+                new MemberOrderDtos.CreateRequest(List.of(
+                        new MemberOrderDtos.ItemRequest(first.getId(), null, 1)),
+                        "行为测试", null, null, "PICKUP", point.getId(), null, null), "behavior-idem");
+        orderService.pay(tenant.getId(), order.getId());
+        Order repeat = orderService.createForMember(tenant.getId(), member.getId(),
+                new MemberOrderDtos.CreateRequest(List.of(
+                        new MemberOrderDtos.ItemRequest(first.getId(), null, 1)),
+                        "复购测试", null, null, "PICKUP", point.getId(), null, null), "behavior-repeat-idem");
+        orderService.pay(tenant.getId(), repeat.getId());
+        productBehavior.recordView(tenant.getId(), member.getId(), second.getId(), null);
+
+        assertTrue(behaviorEvents.findAll().stream().anyMatch(event -> event.getEventType().equals("PURCHASE")));
+        assertTrue(behaviorEvents.findAll().stream().anyMatch(event -> event.getEventType().equals("REPURCHASE")));
+        assertTrue(productMetrics.findByTenantIdAndProductIdAndMetricDate(
+                tenant.getId(), first.getId(), LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))).isPresent());
+        assertTrue(discovery.hot(tenant.getId(), 7, 10).stream()
+                .anyMatch(product -> product.id().equals(first.getId())));
+        assertTrue(discovery.recommendations(tenant.getId(), member.getId(), 10).stream()
+                .anyMatch(product -> product.id().equals(second.getId())));
+        var board = rankings.board(tenant.getId(), "PRODUCT", 7);
+        assertTrue(board.entries().stream().anyMatch(entry -> entry.name().equals("积分测试面包")));
+    }
+
+    @Test
+    void unpaidGroupSessionExpiresAndRefundsPaidOrders() {
+        Tenant tenant = tenant("group-expiry-tenant", "ACTIVE");
+        Member member = member(tenant, "group-expiry-openid");
+        UserAccount owner = user(tenant, "group-expiry-owner", "OWNER");
+        PickupPoint point = pickup(tenant);
+        Product product = product(tenant, "超时拼团商品", 5);
+        TenantContext.set(new TenantContext.Context(owner.getId(), tenant.getId(), owner.getUsername(), "OWNER"));
+        var group = groupBuyService.create(tenant.getId(), new GroupBuyDtos.CreateRequest(
+                "超时团", product.getId(), null, "", null, 3000L, 2, 5, 1, 1,
+                Instant.now().plusSeconds(3600)));
+        setMemberContext(member, tenant);
+        var session = groupBuyService.startSession(tenant.getId(), group.getId(), member.getId());
+        Order order = orderService.createForMember(tenant.getId(), member.getId(),
+                new MemberOrderDtos.CreateRequest(List.of(
+                        new MemberOrderDtos.ItemRequest(product.getId(), null, 1)),
+                        "超时拼团订单", null, group.getId(), "PICKUP", point.getId(), null, session.id()),
+                "group-expiry-order");
+        orderService.pay(tenant.getId(), order.getId());
+        var sessionEntity = groupBuySessions.findById(session.id()).orElseThrow();
+        sessionEntity.setEndAt(Instant.now().minusSeconds(1));
+        groupBuySessions.saveAndFlush(sessionEntity);
+
+        groupBuyExpiryWorker.expireSessions();
+
+        assertEquals("FAILED", groupBuySessions.findById(session.id()).orElseThrow().getStatus());
+        assertEquals("REFUNDED", orders.findById(order.getId()).orElseThrow().getStatus());
     }
 
     @Test
@@ -224,8 +362,8 @@ class SaasIntegrationTest {
         Coupon coupon = couponService.claim(tenant.getId(), template.getId(), member.getId());
 
         MemberOrderDtos.CreateRequest request = new MemberOrderDtos.CreateRequest(
-                List.of(new MemberOrderDtos.ItemRequest(product.getId(), 1)), "测试订单",
-                coupon.getId(), null, "PICKUP", point.getId(), null);
+                List.of(new MemberOrderDtos.ItemRequest(product.getId(), null, 1)), "测试订单",
+                coupon.getId(), null, "PICKUP", point.getId(), null, null);
         Order first = orderService.createForMember(tenant.getId(), member.getId(), request, "idem-order-1");
         Order second = orderService.createForMember(tenant.getId(), member.getId(), request, "idem-order-1");
 
@@ -280,19 +418,37 @@ class SaasIntegrationTest {
     void groupBuyPriceIsAppliedToCheckout() {
         Tenant tenant = tenant("group-tenant", "ACTIVE");
         Member member = member(tenant, "group-openid");
+        Member secondMember = member(tenant, "group-openid-2");
         UserAccount owner = user(tenant, "group-owner", "OWNER");
         PickupPoint point = pickup(tenant);
         Product product = product(tenant, "拼团商品", 5);
         TenantContext.set(new TenantContext.Context(owner.getId(), tenant.getId(), owner.getUsername(), "OWNER"));
         var group = groupBuyService.create(tenant.getId(), new GroupBuyDtos.CreateRequest(
-                "两人团", product.getId(), 3000L, 2, 5, Instant.now().plusSeconds(3600)));
+                "两人团", product.getId(), null, "测试拼团", null, 3000L, 2, 5, 1, 60,
+                Instant.now().plusSeconds(3600)));
         setMemberContext(member, tenant);
-        groupBuyService.join(tenant.getId(), group.getId(), member.getId());
+        var session = groupBuyService.startSession(tenant.getId(), group.getId(), member.getId());
         Order order = orderService.createForMember(tenant.getId(), member.getId(),
-                new MemberOrderDtos.CreateRequest(List.of(new MemberOrderDtos.ItemRequest(product.getId(), 1)),
-                        "团购订单", null, group.getId(), "PICKUP", point.getId(), null), "group-idem-1");
+                new MemberOrderDtos.CreateRequest(List.of(new MemberOrderDtos.ItemRequest(product.getId(), null, 1)),
+                        "团购订单", null, group.getId(), "PICKUP", point.getId(), null, session.id()),
+                "group-idem-1");
         assertEquals(3000L, order.getPayAmountCent());
         assertEquals(3000L, orderService.pay(tenant.getId(), order.getId()).getPayAmountCent());
+        ApiException duplicate = assertThrows(ApiException.class, () -> groupBuyService.quote(
+                tenant.getId(), group.getId(), session.id(), member.getId(), product.getId(), null));
+        assertEquals("GROUP_ORDER_EXISTS", duplicate.getCode());
+
+        setMemberContext(secondMember, tenant);
+        groupBuyService.joinSession(tenant.getId(), session.id(), secondMember.getId());
+        Order secondOrder = orderService.createForMember(tenant.getId(), secondMember.getId(),
+                new MemberOrderDtos.CreateRequest(List.of(
+                        new MemberOrderDtos.ItemRequest(product.getId(), null, 1)),
+                        "团购订单二", null, group.getId(), "PICKUP", point.getId(), null, session.id()),
+                "group-idem-2");
+        orderService.pay(tenant.getId(), secondOrder.getId());
+        var completed = groupBuyService.get(tenant.getId(), group.getId(), secondMember.getId());
+        assertTrue(completed.sessions().stream().anyMatch(item -> item.id().equals(session.id())
+                && "SUCCESS".equals(item.status()) && item.paidCount() == 2));
     }
 
     @Test

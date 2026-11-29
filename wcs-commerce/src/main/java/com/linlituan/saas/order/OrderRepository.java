@@ -20,6 +20,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Optional<Order> findByTenantIdAndIdempotencyKey(Long tenantId, String idempotencyKey);
     java.util.List<Order> findByTenantIdAndMemberIdOrderByCreatedAtDesc(Long tenantId, Long memberId);
     Optional<Order> findByOrderNo(String orderNo);
+    java.util.List<Order> findTop100ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(String status, Instant createdAt);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id and o.tenantId = :tenantId")

@@ -13,6 +13,7 @@ const palette = ref<InstanceType<typeof CommandPalette> | null>(null)
 const adminNav = [
   { path: '/dashboard', icon: '今', label: '今天' },
   { path: '/products', icon: '商', label: '商品' },
+  { path: '/categories', icon: '类', label: '分类' },
   { path: '/orders', icon: '单', label: '订单' },
   { path: '/members', icon: '客', label: '客户' },
   { path: '/users', icon: '员', label: '员工账号', ownerOnly: true },
@@ -21,6 +22,7 @@ const adminNav = [
   { path: '/audit', icon: '审', label: '审计' },
   { path: '/coupons', icon: '券', label: '优惠券' },
   { path: '/group-buys', icon: '团', label: '团购' },
+  { path: '/rankings', icon: '榜', label: '榜单' },
   { path: '/community', icon: '区', label: '社区运营' },
   { path: '/forms', icon: '问', label: '问卷' },
   { path: '/appointments', icon: '约', label: '预约' },

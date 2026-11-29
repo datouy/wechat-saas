@@ -15,38 +15,33 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/member/products")
 @PreAuthorize("hasRole('MEMBER')")
 public class MemberProductController {
-    private final ProductRepository products;
+    private final ProductService service;
+    private final ProductSearchService search;
+    private final ProductBehaviorService behavior;
 
-    public MemberProductController(ProductRepository products) {
-        this.products = products;
+    public MemberProductController(ProductService service, ProductSearchService search,
+                                   ProductBehaviorService behavior) {
+        this.service = service;
+        this.search = search;
+        this.behavior = behavior;
     }
 
     @GetMapping
     public ApiResponse<PageResponse<ProductDtos.ProductView>> list(@RequestParam(required = false) String keyword,
                                                            @RequestParam(defaultValue = "1") int page,
+                                                           @RequestParam(required = false) Long categoryId,
+                                                           @RequestParam(defaultValue = "sales_desc") String sort,
                                                            @RequestParam(defaultValue = "20") int size) {
         Long tenantId = TenantContext.require().tenantId();
-        PageRequest pageable = PageRequest.of(Math.max(0, page - 1), Math.min(100, Math.max(1, size)),
-                Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<Product> result = keyword == null || keyword.isBlank()
-                ? products.findByTenantIdAndOnSaleTrueOrderByCreatedAtDesc(tenantId, pageable)
-                : products.findByTenantIdAndOnSaleTrueAndNameContainingIgnoreCaseOrderByCreatedAtDesc(
-                        tenantId, keyword.trim(), pageable);
-        Page<ProductDtos.ProductView> mapped = result.map(this::toView);
-        return ApiResponse.ok(PageResponse.of(mapped.getContent(), mapped.getTotalElements(),
-                mapped.getTotalPages(), mapped.getNumber(), mapped.getSize()));
+        return ApiResponse.ok(search.search(tenantId, keyword, categoryId, sort, page, size,
+                false, true, false));
     }
 
     @GetMapping("/{id}")
     public ApiResponse<ProductDtos.ProductView> detail(@PathVariable Long id) {
-        Product product = products.findByIdAndTenantIdAndOnSaleTrue(id, TenantContext.require().tenantId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在或已下架"));
-        return ApiResponse.ok(toView(product));
-    }
-
-    private ProductDtos.ProductView toView(Product product) {
-        return new ProductDtos.ProductView(product.getId(), product.getName(), product.getDescription(),
-                product.getImageUrl(), product.getCategoryId(), product.getPriceCent(), product.getOriginalPriceCent(),
-                product.getStock(), product.getSales(), product.getOnSale(), product.getCreatedAt());
+        TenantContext.Context context = TenantContext.require();
+        Product product = service.requireOnSale(context.tenantId(), id);
+        behavior.recordView(context.tenantId(), context.userId(), product.getId(), null);
+        return ApiResponse.ok(service.detailView(product));
     }
 }

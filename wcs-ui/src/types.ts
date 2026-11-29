@@ -95,6 +95,41 @@ export interface ProductRow {
   sales: number
   onSale: boolean
   createdAt: string
+  detailHtml: string | null
+  galleryImages: string[]
+  unit: string
+  specs: ProductSpecRow[]
+  skus: ProductSkuRow[]
+}
+
+export interface ProductSpecRow {
+  id?: number
+  name: string
+  values: string[]
+}
+
+export interface ProductSkuRow {
+  id?: number
+  skuCode: string
+  specs: Record<string, string>
+  specName?: string
+  priceCent: number
+  originalPriceCent: number
+  stock: number
+  sales?: number
+  imageUrl: string | null
+  enabled: boolean
+}
+
+export interface CategoryNode {
+  id: number
+  parentId: number | null
+  name: string
+  imageUrl: string | null
+  sortOrder: number
+  enabled: boolean
+  createdAt: string
+  children: CategoryNode[]
 }
 
 export interface ProductUpsertPayload {
@@ -102,16 +137,23 @@ export interface ProductUpsertPayload {
   description: string
   imageUrl?: string
   categoryId?: number | null
+  detailHtml?: string
+  galleryImages?: string[]
+  unit?: string
   priceCent: number
   originalPriceCent: number
   stock?: number
   onSale: boolean
+  specs?: ProductSpecRow[]
+  skus?: ProductSkuRow[]
 }
 
 export interface InventoryAdjustmentRow {
   id: number
   productId: number
   productName: string
+  skuId: number | null
+  skuName: string | null
   beforeStock: number
   delta: number
   afterStock: number
@@ -142,6 +184,8 @@ export interface OrderPageRow {
 export interface OrderItemRow {
   productId: number
   productName: string
+  skuId: number | null
+  skuName: string | null
   unitPriceCent: number
   quantity: number
   subtotalCent: number
@@ -227,11 +271,17 @@ export interface CouponRow {
 export interface GroupBuyRow {
   id: number
   productId: number
+  skuId: number | null
   productName: string
+  skuName: string
   title: string
+  description: string | null
+  coverImageUrl: string | null
   groupPriceCent: number
   minParticipants: number
   maxParticipants: number
+  maxPerMember: number
+  sessionExpireMinutes: number
   status: string
   startAt: string
   endAt: string
@@ -239,6 +289,58 @@ export interface GroupBuyRow {
   participantCount: number
   remaining: number
   createdAt: string
+  sessions: GroupBuySessionRow[]
+}
+
+export interface GroupBuySessionRow {
+  id: number
+  activityId: number
+  activityTitle: string
+  productId: number
+  skuId: number | null
+  inviteCode: string
+  leaderMemberId: number
+  leaderName: string
+  status: string
+  requiredParticipants: number
+  maxParticipants: number
+  paidCount: number
+  pendingCount: number
+  remaining: number
+  endAt: string
+  successAt: string | null
+  createdAt: string
+  currentMemberId: number | null
+  currentMemberStatus: string | null
+  currentOrderId: number | null
+}
+
+export interface RankingConfigRow {
+  id: number
+  rankingType: 'PRODUCT' | 'LEADER' | 'MEMBER' | 'COMMUNITY'
+  title: string
+  periodDays: number
+  limitSize: number
+  enabled: boolean
+  updatedAt: string
+}
+
+export interface RankingEntryRow {
+  rank: number
+  subjectId: number
+  name: string
+  valueCent: number
+  secondaryValue: number
+  unit: string
+}
+
+export interface RankingBoardRow {
+  rankingType: string
+  title: string
+  periodDays: number
+  limitSize: number
+  generatedAt: string
+  entries: RankingEntryRow[]
 }
 
 export interface FormField {

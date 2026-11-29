@@ -22,7 +22,8 @@ public class InventoryController {
     public ApiResponse<ProductDtos.AdjustmentView> undo(@PathVariable Long id) {
         InventoryAdjustment item = service.undo(TenantContext.require().tenantId(), id);
         return ApiResponse.ok(new ProductDtos.AdjustmentView(item.getId(), item.getProductId(), item.getProductName(),
-                item.getBeforeStock(), item.getDelta(), item.getAfterStock(), item.getReason(), item.getActorName(),
+                item.getBeforeStock(), item.getSkuId(), item.getSkuName(), item.getDelta(), item.getAfterStock(),
+                item.getReason(), item.getActorName(),
                 item.getCreatedAt(), item.getUndoneAt(), item.getReversedAdjustmentId()));
     }
 }

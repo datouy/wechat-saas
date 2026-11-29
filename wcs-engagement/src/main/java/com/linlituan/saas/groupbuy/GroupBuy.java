@@ -21,14 +21,23 @@ public class GroupBuy {
     private Long tenantId;
     @Column(nullable = false)
     private Long productId;
+    private Long skuId;
     @Column(nullable = false, length = 80)
     private String title;
+    @Column(length = 500)
+    private String description;
+    @Column(length = 500)
+    private String coverImageUrl;
     @Column(nullable = false)
     private Long groupPriceCent;
     @Column(nullable = false)
     private Integer minParticipants;
     @Column(nullable = false)
     private Integer maxParticipants;
+    @Column(nullable = false)
+    private Integer maxPerMember = 1;
+    @Column(nullable = false)
+    private Integer sessionExpireMinutes = 1440;
     @Column(nullable = false, length = 24)
     private String status;
     @Column(nullable = false)

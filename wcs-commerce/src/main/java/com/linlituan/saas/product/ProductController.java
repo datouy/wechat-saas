@@ -24,54 +24,50 @@ import java.util.List;
 @RequestMapping("/api/admin/products")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
 public class ProductController {
-    private final ProductRepository products;
     private final ProductService service;
+    private final ProductSearchService search;
 
-    public ProductController(ProductRepository products, ProductService service) {
-        this.products = products;
+    public ProductController(ProductService service, ProductSearchService search) {
         this.service = service;
+        this.search = search;
     }
 
     @GetMapping
     public ApiResponse<PageResponse<ProductDtos.ProductView>> list(@RequestParam(required = false) String keyword,
                                                            @RequestParam(defaultValue = "1") int page,
+                                                           @RequestParam(required = false) Long categoryId,
+                                                           @RequestParam(defaultValue = "sales_desc") String sort,
+                                                           @RequestParam(required = false) Boolean onSale,
+                                                           @RequestParam(defaultValue = "false") boolean lowStock,
                                                            @RequestParam(defaultValue = "20") int size) {
         Long tenantId = TenantContext.require().tenantId();
-        PageRequest pageable = PageRequest.of(Math.max(0, page - 1), Math.min(100, Math.max(1, size)),
-                Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<Product> result = keyword == null || keyword.isBlank()
-                ? products.findByTenantIdOrderByCreatedAtDesc(tenantId, pageable)
-                : products.findByTenantIdAndNameContainingIgnoreCaseOrderByCreatedAtDesc(tenantId, keyword.trim(), pageable);
-        Page<ProductDtos.ProductView> mapped = result.map(this::toView);
-        return ApiResponse.ok(PageResponse.of(mapped.getContent(), mapped.getTotalElements(),
-                mapped.getTotalPages(), mapped.getNumber(), mapped.getSize()));
+        return ApiResponse.ok(search.search(tenantId, keyword, categoryId, sort, page, size,
+                true, onSale, lowStock));
     }
 
     @GetMapping("/{id}")
     public ApiResponse<ProductDtos.ProductView> detail(@PathVariable Long id) {
         Long tenantId = TenantContext.require().tenantId();
-        Product product = products.findByIdAndTenantId(id, tenantId)
-                .orElseThrow(() -> new com.linlituan.saas.common.ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在"));
-        return ApiResponse.ok(toView(product));
+        return ApiResponse.ok(service.detailView(service.require(tenantId, id)));
     }
 
     @PostMapping
     @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
     public ApiResponse<ProductDtos.ProductView> create(@Valid @RequestBody ProductDtos.CreateRequest request) {
-        return ApiResponse.ok(toView(service.create(TenantContext.require().tenantId(), request)));
+        return ApiResponse.ok(service.detailView(service.create(TenantContext.require().tenantId(), request)));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
     public ApiResponse<ProductDtos.ProductView> update(@PathVariable Long id,
                                                        @Valid @RequestBody ProductDtos.UpdateRequest request) {
-        return ApiResponse.ok(toView(service.update(TenantContext.require().tenantId(), id, request)));
+        return ApiResponse.ok(service.detailView(service.update(TenantContext.require().tenantId(), id, request)));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
     public ApiResponse<ProductDtos.ProductView> delete(@PathVariable Long id) {
-        return ApiResponse.ok(toView(service.offShelf(TenantContext.require().tenantId(), id)));
+        return ApiResponse.ok(service.detailView(service.offShelf(TenantContext.require().tenantId(), id)));
     }
 
     @GetMapping("/{id}/inventory-adjustments")
@@ -87,15 +83,10 @@ public class ProductController {
         return ApiResponse.ok(toAdjustment(service.adjustStock(TenantContext.require().tenantId(), id, request)));
     }
 
-    private ProductDtos.ProductView toView(Product product) {
-        return new ProductDtos.ProductView(product.getId(), product.getName(), product.getDescription(),
-                product.getImageUrl(), product.getCategoryId(), product.getPriceCent(), product.getOriginalPriceCent(),
-                product.getStock(), product.getSales(), product.getOnSale(), product.getCreatedAt());
-    }
-
     private ProductDtos.AdjustmentView toAdjustment(InventoryAdjustment item) {
         return new ProductDtos.AdjustmentView(item.getId(), item.getProductId(), item.getProductName(),
-                item.getBeforeStock(), item.getDelta(), item.getAfterStock(), item.getReason(), item.getActorName(),
+                item.getBeforeStock(), item.getSkuId(), item.getSkuName(), item.getDelta(), item.getAfterStock(),
+                item.getReason(), item.getActorName(),
                 item.getCreatedAt(), item.getUndoneAt(), item.getReversedAdjustmentId());
     }
 }

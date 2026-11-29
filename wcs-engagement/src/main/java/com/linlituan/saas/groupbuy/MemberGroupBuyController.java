@@ -19,18 +19,38 @@ public class MemberGroupBuyController {
 
     @GetMapping
     public ApiResponse<List<GroupBuyDtos.View>> list(@RequestParam(required = false) String status) {
-        return ApiResponse.ok(service.list(TenantContext.require().tenantId(), status));
+        TenantContext.Context context = TenantContext.require();
+        return ApiResponse.ok(service.list(context.tenantId(), status, context.userId()));
     }
 
     @GetMapping("/{id}")
     public ApiResponse<GroupBuyDtos.View> detail(@PathVariable Long id) {
-        return ApiResponse.ok(service.get(TenantContext.require().tenantId(), id));
+        TenantContext.Context context = TenantContext.require();
+        return ApiResponse.ok(service.get(context.tenantId(), id, context.userId()));
     }
 
     @PostMapping("/{id}/join")
-    public ApiResponse<GroupBuyDtos.View> join(@PathVariable Long id) {
+    public ApiResponse<GroupBuyDtos.SessionView> join(@PathVariable Long id) {
         TenantContext.Context context = TenantContext.require();
-        return ApiResponse.ok(service.join(context.tenantId(), id, context.userId()));
+        return ApiResponse.ok(service.startSession(context.tenantId(), id, context.userId()));
+    }
+
+    @PostMapping("/{id}/sessions")
+    public ApiResponse<GroupBuyDtos.SessionView> start(@PathVariable Long id) {
+        TenantContext.Context context = TenantContext.require();
+        return ApiResponse.ok(service.startSession(context.tenantId(), id, context.userId()));
+    }
+
+    @PostMapping("/sessions/{sessionId}/join")
+    public ApiResponse<GroupBuyDtos.SessionView> joinSession(@PathVariable Long sessionId) {
+        TenantContext.Context context = TenantContext.require();
+        return ApiResponse.ok(service.joinSession(context.tenantId(), sessionId, context.userId()));
+    }
+
+    @PostMapping("/invites/{inviteCode}/join")
+    public ApiResponse<GroupBuyDtos.SessionView> joinByInvite(@PathVariable String inviteCode) {
+        TenantContext.Context context = TenantContext.require();
+        return ApiResponse.ok(service.joinByInvite(context.tenantId(), inviteCode, context.userId()));
     }
 }
 

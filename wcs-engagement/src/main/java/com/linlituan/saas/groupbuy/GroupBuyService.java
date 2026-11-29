@@ -2,30 +2,46 @@ package com.linlituan.saas.groupbuy;
 
 import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
+import com.linlituan.saas.member.Member;
+import com.linlituan.saas.member.MemberRepository;
+import com.linlituan.saas.order.GroupBuyPricingPort;
 import com.linlituan.saas.product.Product;
 import com.linlituan.saas.product.ProductRepository;
-import com.linlituan.saas.order.GroupBuyPricingPort;
+import com.linlituan.saas.product.ProductSku;
+import com.linlituan.saas.product.ProductSkuRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class GroupBuyService implements GroupBuyPricingPort {
+    private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private final GroupBuyRepository groups;
-    private final GroupBuyParticipantRepository participants;
+    private final GroupBuySessionRepository sessions;
+    private final GroupBuySessionMemberRepository sessionMembers;
     private final ProductRepository products;
+    private final ProductSkuRepository skus;
+    private final MemberRepository members;
     private final AuditService audit;
+    private final SecureRandom random = new SecureRandom();
 
-    public GroupBuyService(GroupBuyRepository groups, GroupBuyParticipantRepository participants,
-                           ProductRepository products, AuditService audit) {
+    public GroupBuyService(GroupBuyRepository groups, GroupBuySessionRepository sessions,
+                           GroupBuySessionMemberRepository sessionMembers, ProductRepository products,
+                           ProductSkuRepository skus, MemberRepository members, AuditService audit) {
         this.groups = groups;
-        this.participants = participants;
+        this.sessions = sessions;
+        this.sessionMembers = sessionMembers;
         this.products = products;
+        this.skus = skus;
+        this.members = members;
         this.audit = audit;
     }
 
@@ -33,8 +49,9 @@ public class GroupBuyService implements GroupBuyPricingPort {
     public GroupBuy create(Long tenantId, GroupBuyDtos.CreateRequest request) {
         Product product = products.findByIdAndTenantId(request.productId(), tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在"));
-        if (request.groupPriceCent() > product.getPriceCent()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_PRICE", "团购价不能高于商品原价");
+        ProductSku sku = resolveActivitySku(tenantId, product, request.skuId());
+        if (request.groupPriceCent() > sku.getPriceCent()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_PRICE", "团购价不能高于 SKU 售价");
         }
         int min = Math.max(2, request.minParticipants() == null ? 2 : request.minParticipants());
         int max = Math.max(min, request.maxParticipants() == null ? 100 : request.maxParticipants());
@@ -45,48 +62,55 @@ public class GroupBuyService implements GroupBuyPricingPort {
         GroupBuy group = new GroupBuy();
         group.setTenantId(tenantId);
         group.setProductId(product.getId());
+        group.setSkuId(sku.getId());
         group.setTitle(request.title().trim());
+        group.setDescription(trim(request.description(), 500));
+        group.setCoverImageUrl(trim(request.coverImageUrl(), 500));
         group.setGroupPriceCent(request.groupPriceCent());
         group.setMinParticipants(min);
         group.setMaxParticipants(max);
+        group.setMaxPerMember(1);
+        group.setSessionExpireMinutes(Math.max(1,
+                request.sessionExpireMinutes() == null ? 1440 : request.sessionExpireMinutes()));
         group.setStatus("ACTIVE");
         group.setStartAt(Instant.now());
         group.setEndAt(endAt);
         groups.save(group);
         audit.record("groupbuy.create", "group-buy", String.valueOf(group.getId()),
-                Map.of("title", group.getTitle(), "productId", product.getId(), "groupPriceCent", group.getGroupPriceCent()));
+                Map.of("title", group.getTitle(), "productId", product.getId(), "skuId", sku.getId(),
+                        "groupPriceCent", group.getGroupPriceCent()));
         return group;
     }
 
-    public List<GroupBuyDtos.View> list(Long tenantId, String status) {
+    public List<GroupBuyDtos.View> list(Long tenantId, String status, Long currentMemberId) {
         List<GroupBuy> list = status == null || status.isBlank()
                 ? groups.findByTenantIdOrderByCreatedAtDesc(tenantId)
                 : groups.findByTenantIdAndStatusOrderByCreatedAtDesc(tenantId, status.toUpperCase());
-        if (list.isEmpty()) return List.of();
-        java.util.Map<Long, Product> productMap = products.findByIdInAndTenantId(
-                        list.stream().map(GroupBuy::getProductId).collect(java.util.stream.Collectors.toSet()), tenantId)
-                .stream().collect(java.util.stream.Collectors.toMap(Product::getId,
-                        java.util.function.Function.identity()));
-        java.util.Map<Long, Long> joinedMap = participants.countGrouped(
-                        list.stream().map(GroupBuy::getId).toList()).stream()
-                .collect(java.util.stream.Collectors.toMap(
-                        GroupBuyParticipantRepository.GroupBuyCount::getGroupBuyId,
-                        GroupBuyParticipantRepository.GroupBuyCount::getTotal));
-        return list.stream().map(group -> toView(group, productMap.get(group.getProductId()),
-                joinedMap.getOrDefault(group.getId(), 0L))).toList();
+        Map<Long, Product> productMap = new HashMap<>();
+        products.findByIdInAndTenantId(list.stream().map(GroupBuy::getProductId).toList(), tenantId)
+                .forEach(product -> productMap.put(product.getId(), product));
+        Map<Long, ProductSku> skuMap = new HashMap<>();
+        for (Product product : productMap.values()) {
+            skus.findByTenantIdAndProductIdOrderByIdAsc(tenantId, product.getId())
+                    .forEach(sku -> skuMap.put(sku.getId(), sku));
+        }
+        return list.stream().map(group -> toView(tenantId, group, productMap.get(group.getProductId()),
+                skuMap.get(group.getSkuId()), currentMemberId)).toList();
     }
 
-    public GroupBuyDtos.View get(Long tenantId, Long id) {
-        GroupBuy group = groups.findByIdAndTenantId(id, tenantId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
-        return toView(group);
+    public GroupBuyDtos.View get(Long tenantId, Long id, Long currentMemberId) {
+        GroupBuy group = require(tenantId, id);
+        Product product = products.findByIdAndTenantId(group.getProductId(), tenantId).orElse(null);
+        ProductSku sku = group.getSkuId() == null ? null
+                : skus.findByIdAndTenantIdAndProductId(group.getSkuId(), tenantId, group.getProductId()).orElse(null);
+        return toView(tenantId, group, product, sku, currentMemberId);
     }
 
     @Transactional
     public GroupBuyDtos.View update(Long tenantId, Long id, GroupBuyDtos.UpdateRequest request) {
         GroupBuy group = groups.findByIdAndTenantIdForUpdate(id, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
-        if (java.util.Set.of("CANCELLED", "CLOSED").contains(group.getStatus())) {
+        if (Set.of("CANCELLED", "CLOSED").contains(group.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "GROUP_CLOSED", "已结束的团购不能修改");
         }
         if (request.title() != null) group.setTitle(request.title().trim());
@@ -101,49 +125,90 @@ public class GroupBuyService implements GroupBuyPricingPort {
             group.setEndAt(base.plus(Math.max(1, request.extendHours()), ChronoUnit.HOURS));
         }
         if (request.maxParticipants() != null) {
-            long joined = participants.countByGroupBuyId(group.getId());
-            int max = Math.max(group.getMinParticipants(), request.maxParticipants());
-            if (max < joined) throw new ApiException(HttpStatus.CONFLICT, "GROUP_MAX", "人数上限不能小于当前参团人数");
-            group.setMaxParticipants(max);
+            group.setMaxParticipants(Math.max(group.getMinParticipants(), request.maxParticipants()));
         }
         groups.save(group);
         audit.record("groupbuy.update", "group-buy", String.valueOf(id),
-                Map.of("title", group.getTitle(), "endAt", group.getEndAt().toString(), "maxParticipants", group.getMaxParticipants()));
-        return toView(group);
+                Map.of("title", group.getTitle(), "endAt", group.getEndAt().toString(),
+                        "maxParticipants", group.getMaxParticipants()));
+        return get(tenantId, id, null);
     }
 
     @Transactional
-    public GroupBuyDtos.View join(Long tenantId, Long id, Long memberId) {
-        GroupBuy group = groups.findByIdAndTenantIdForUpdate(id, tenantId)
+    public GroupBuyDtos.SessionView startSession(Long tenantId, Long activityId, Long memberId) {
+        GroupBuy group = groups.findByIdAndTenantIdForUpdate(activityId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
-        if (java.util.Set.of("CANCELLED", "CLOSED").contains(group.getStatus())) {
-            throw new ApiException(HttpStatus.CONFLICT, "GROUP_CLOSED", "活动已结束");
+        validateActivityOpen(group);
+        GroupBuySessionMember existing = sessionMembers
+                .findByTenantIdAndActivityIdAndMemberId(tenantId, activityId, memberId).orElse(null);
+        if (existing != null) return sessionView(tenantId, requireSession(tenantId, existing.getSessionId()), memberId);
+
+        GroupBuySession session = new GroupBuySession();
+        session.setTenantId(tenantId);
+        session.setActivityId(group.getId());
+        session.setInviteCode(inviteCode(tenantId));
+        session.setLeaderMemberId(memberId);
+        session.setStatus("OPEN");
+        session.setRequiredParticipants(group.getMinParticipants());
+        session.setMaxParticipants(group.getMaxParticipants());
+        session.setEndAt(min(group.getEndAt(), Instant.now().plus(group.getSessionExpireMinutes(), ChronoUnit.MINUTES)));
+        sessions.save(session);
+
+        GroupBuySessionMember member = new GroupBuySessionMember();
+        member.setTenantId(tenantId);
+        member.setActivityId(group.getId());
+        member.setSessionId(session.getId());
+        member.setMemberId(memberId);
+        member.setRole("LEADER");
+        member.setPaymentStatus("PENDING");
+        sessionMembers.save(member);
+        audit.record("groupbuy.session.start", "group-session", String.valueOf(session.getId()),
+                Map.of("activityId", activityId, "inviteCode", session.getInviteCode()));
+        return sessionView(tenantId, session, memberId);
+    }
+
+    @Transactional
+    public GroupBuyDtos.SessionView joinSession(Long tenantId, Long sessionId, Long memberId) {
+        GroupBuySession session = sessions.findForUpdate(tenantId, sessionId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "团次不存在"));
+        GroupBuy group = groups.findByIdAndTenantId(session.getActivityId(), tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
+        if (!"OPEN".equals(session.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "SESSION_CLOSED", "该团次已结束");
         }
-        if (!group.getEndAt().isAfter(Instant.now())) {
-            group.setStatus("CLOSED");
-            groups.save(group);
-            throw new ApiException(HttpStatus.CONFLICT, "GROUP_CLOSED", "活动已截止");
+        if (!session.getEndAt().isAfter(Instant.now()) || !group.getEndAt().isAfter(Instant.now())) {
+            session.setStatus("FAILED");
+            sessions.save(session);
+            throw new ApiException(HttpStatus.CONFLICT, "SESSION_EXPIRED", "该团次已超时");
         }
-        if (participants.existsByGroupBuyIdAndMemberId(id, memberId)) {
-            return toView(group);
+        GroupBuySessionMember existing = sessionMembers
+                .findByTenantIdAndActivityIdAndMemberId(tenantId, group.getId(), memberId).orElse(null);
+        if (existing != null) {
+            if (existing.getSessionId().equals(sessionId)) return sessionView(tenantId, session, memberId);
+            throw new ApiException(HttpStatus.CONFLICT, "GROUP_ALREADY_JOINED", "同一活动每人限参与一个团次");
         }
-        long joined = participants.countByGroupBuyId(id);
-        if (joined >= group.getMaxParticipants()) {
-            throw new ApiException(HttpStatus.CONFLICT, "GROUP_FULL", "参团人数已满");
+        long joined = sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, sessionId, "PAID")
+                + sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, sessionId, "PENDING");
+        if (joined >= session.getMaxParticipants()) {
+            throw new ApiException(HttpStatus.CONFLICT, "GROUP_FULL", "团次人数已满");
         }
-        GroupBuyParticipant participant = new GroupBuyParticipant();
-        participant.setGroupBuyId(id);
-        participant.setMemberId(memberId);
-        participant.setRole(joined == 0 ? "LEADER" : "MEMBER");
-        participants.save(participant);
-        if (joined + 1 >= group.getMinParticipants() && !"SUCCESS".equals(group.getStatus())) {
-            group.setStatus("SUCCESS");
-            group.setSuccessAt(Instant.now());
-            groups.save(group);
-        }
-        audit.record("groupbuy.join", "group-buy", String.valueOf(id),
-                Map.of("memberId", memberId, "role", participant.getRole()));
-        return toView(group);
+        GroupBuySessionMember member = new GroupBuySessionMember();
+        member.setTenantId(tenantId);
+        member.setActivityId(group.getId());
+        member.setSessionId(session.getId());
+        member.setMemberId(memberId);
+        member.setRole("MEMBER");
+        member.setPaymentStatus("PENDING");
+        sessionMembers.save(member);
+        audit.record("groupbuy.session.join", "group-session", String.valueOf(sessionId),
+                Map.of("activityId", group.getId(), "memberId", memberId));
+        return sessionView(tenantId, session, memberId);
+    }
+
+    public GroupBuyDtos.SessionView joinByInvite(Long tenantId, String inviteCode, Long memberId) {
+        GroupBuySession session = sessions.findByTenantIdAndInviteCode(tenantId, inviteCode.toUpperCase())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "INVITE_NOT_FOUND", "邀请码无效"));
+        return joinSession(tenantId, session.getId(), memberId);
     }
 
     @Transactional
@@ -153,47 +218,155 @@ public class GroupBuyService implements GroupBuyPricingPort {
         group.setStatus("CANCELLED");
         groups.save(group);
         audit.record("groupbuy.cancel", "group-buy", String.valueOf(id), Map.of("title", group.getTitle()));
-        return toView(group);
-    }
-
-    private GroupBuyDtos.View toView(GroupBuy group) {
-        Product product = products.findByIdAndTenantId(group.getProductId(), group.getTenantId()).orElse(null);
-        long joined = participants.countByGroupBuyId(group.getId());
-        return toView(group, product, joined);
-    }
-
-    private GroupBuyDtos.View toView(GroupBuy group, Product product, long joined) {
-        return new GroupBuyDtos.View(group.getId(), group.getProductId(), product == null ? "" : product.getName(),
-                group.getTitle(), group.getGroupPriceCent(), group.getMinParticipants(), group.getMaxParticipants(),
-                group.getStatus(), group.getStartAt(), group.getEndAt(), group.getSuccessAt(),
-                joined, Math.max(0, group.getMinParticipants() - joined), group.getCreatedAt());
+        return get(tenantId, id, null);
     }
 
     @Override
     @Transactional
-    public Quote quote(Long tenantId, Long groupBuyId, Long memberId, Long productId) {
+    public Quote quote(Long tenantId, Long groupBuyId, Long sessionId, Long memberId,
+                       Long productId, Long skuId) {
         GroupBuy group = groups.findByIdAndTenantIdForUpdate(groupBuyId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
-        if (java.util.Set.of("CANCELLED", "CLOSED").contains(group.getStatus())
-                || !group.getEndAt().isAfter(Instant.now())) {
-            throw new ApiException(HttpStatus.CONFLICT, "GROUP_CLOSED", "团购活动已结束");
+        validateActivityOpen(group);
+        GroupBuySessionMember member = sessionMembers
+                .findByTenantIdAndActivityIdAndMemberId(tenantId, groupBuyId, memberId)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团次"));
+        if (sessionId != null && !sessionId.equals(member.getSessionId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_SESSION", "订单团次与参团记录不一致");
+        }
+        GroupBuySession session = requireSession(tenantId, member.getSessionId());
+        if (!"OPEN".equals(session.getStatus()) || !session.getEndAt().isAfter(Instant.now())) {
+            throw new ApiException(HttpStatus.CONFLICT, "SESSION_CLOSED", "团次已结束或超时");
+        }
+        if (member.getOrderId() != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "GROUP_ORDER_EXISTS", "每人每个活动限购一次");
         }
         if (!group.getProductId().equals(productId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_PRODUCT", "团购商品与订单商品不一致");
         }
-        participants.findByGroupBuyIdAndMemberId(groupBuyId, memberId)
-                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团购"));
-        return new Quote(group.getId(), group.getProductId(), group.getGroupPriceCent());
+        Long requiredSku = group.getSkuId();
+        ProductSku selected = skuId == null
+                ? skus.findFirstByTenantIdAndProductIdAndEnabledTrueOrderByIdAsc(tenantId, productId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "SKU_REQUIRED", "团购商品没有可用规格"))
+                : skus.findByIdAndTenantIdAndProductId(skuId, tenantId, productId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "SKU_INVALID", "商品规格不存在"));
+        if (requiredSku != null && !requiredSku.equals(selected.getId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_SKU", "团购 SKU 与订单 SKU 不一致");
+        }
+        return new Quote(group.getId(), session.getId(), group.getProductId(), selected.getId(),
+                group.getGroupPriceCent());
     }
 
     @Override
-    public void attachOrder(Long tenantId, Long groupBuyId, Long memberId, Long orderId) {
-        GroupBuy group = groups.findByIdAndTenantId(groupBuyId, tenantId)
+    @Transactional
+    public void attachOrder(Long tenantId, Long groupBuyId, Long sessionId, Long memberId,
+                            Long orderId, String orderNo) {
+        GroupBuySessionMember member = sessionMembers
+                .findByTenantIdAndActivityIdAndMemberId(tenantId, groupBuyId, memberId)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团次"));
+        if (sessionId != null && !sessionId.equals(member.getSessionId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_SESSION", "团次不一致");
+        }
+        if (member.getOrderId() != null && !member.getOrderId().equals(orderId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "GROUP_ORDER_EXISTS", "每人每个活动限购一次");
+        }
+        member.setOrderId(orderId);
+        member.setOrderNo(orderNo);
+        sessionMembers.save(member);
+    }
+
+    private void validateActivityOpen(GroupBuy group) {
+        if (Set.of("CANCELLED", "CLOSED").contains(group.getStatus())
+                || !group.getEndAt().isAfter(Instant.now())) {
+            throw new ApiException(HttpStatus.CONFLICT, "GROUP_CLOSED", "团购活动已结束");
+        }
+    }
+
+    private GroupBuyDtos.View toView(Long tenantId, GroupBuy group, Product product, ProductSku sku,
+                                     Long currentMemberId) {
+        List<GroupBuyDtos.SessionView> sessionViews = sessions
+                .findByTenantIdAndActivityIdOrderByCreatedAtDesc(tenantId, group.getId()).stream()
+                .limit(20).map(session -> sessionView(tenantId, session, currentMemberId)).toList();
+        long participants = sessionViews.stream().mapToLong(GroupBuyDtos.SessionView::paidCount).sum();
+        String effectiveStatus = group.getEndAt().isAfter(Instant.now()) ? group.getStatus() : "CLOSED";
+        return new GroupBuyDtos.View(group.getId(), group.getProductId(), group.getSkuId(),
+                product == null ? "" : product.getName(), sku == null ? "默认规格" : sku.getSpecName(),
+                group.getTitle(), group.getDescription(), group.getCoverImageUrl(), group.getGroupPriceCent(),
+                group.getMinParticipants(), group.getMaxParticipants(), group.getMaxPerMember(),
+                group.getSessionExpireMinutes(), effectiveStatus, group.getStartAt(), group.getEndAt(),
+                group.getSuccessAt(), participants, Math.max(0, group.getMinParticipants() - participants),
+                group.getCreatedAt(), sessionViews);
+    }
+
+    private GroupBuyDtos.SessionView sessionView(Long tenantId, GroupBuySession session, Long currentMemberId) {
+        GroupBuy group = require(tenantId, session.getActivityId());
+        Member leader = members.findByIdAndTenantId(session.getLeaderMemberId(), tenantId).orElse(null);
+        long paid = sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, session.getId(), "PAID");
+        long pending = sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, session.getId(), "PENDING");
+        GroupBuySessionMember mine = currentMemberId == null ? null
+                : sessionMembers.findByTenantIdAndSessionIdAndMemberId(tenantId, session.getId(), currentMemberId)
+                        .orElse(null);
+        String effective = "OPEN".equals(session.getStatus()) && !session.getEndAt().isAfter(Instant.now())
+                ? "FAILED" : session.getStatus();
+        return new GroupBuyDtos.SessionView(session.getId(), session.getActivityId(), group.getTitle(),
+                group.getProductId(), group.getSkuId(), session.getInviteCode(), session.getLeaderMemberId(),
+                leader == null ? "团长" : leader.getNickname(), effective, session.getRequiredParticipants(),
+                session.getMaxParticipants(), paid, pending, Math.max(0, session.getRequiredParticipants() - paid),
+                session.getEndAt(), session.getSuccessAt(), session.getCreatedAt(), currentMemberId,
+                mine == null ? null : mine.getPaymentStatus(), mine == null ? null : mine.getOrderId());
+    }
+
+    private GroupBuy require(Long tenantId, Long id) {
+        return groups.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
-        GroupBuyParticipant participant = participants.findByGroupBuyIdAndMemberId(group.getId(), memberId)
-                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团购"));
-        participant.setOrderId(orderId);
-        participants.save(participant);
+    }
+
+    private GroupBuySession requireSession(Long tenantId, Long id) {
+        return sessions.findByTenantIdAndId(tenantId, id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "团次不存在"));
+    }
+
+    private ProductSku resolveActivitySku(Long tenantId, Product product, Long skuId) {
+        return skuId == null
+                ? skus.findFirstByTenantIdAndProductIdAndEnabledTrueOrderByIdAsc(tenantId, product.getId())
+                        .orElseGet(() -> createDefaultSku(product))
+                : skus.findByIdAndTenantIdAndProductId(skuId, tenantId, product.getId())
+                        .filter(sku -> Boolean.TRUE.equals(sku.getEnabled()))
+                        .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "SKU_INVALID", "商品规格不存在或已停用"));
+    }
+
+    private ProductSku createDefaultSku(Product product) {
+        ProductSku sku = new ProductSku();
+        sku.setTenantId(product.getTenantId());
+        sku.setProductId(product.getId());
+        sku.setSkuCode("DEFAULT-" + product.getId());
+        sku.setSpecJson("{}");
+        sku.setSpecName("默认规格");
+        sku.setPriceCent(product.getPriceCent());
+        sku.setOriginalPriceCent(product.getOriginalPriceCent());
+        sku.setStock(product.getStock());
+        sku.setSales(product.getSales());
+        sku.setImageUrl(product.getImageUrl());
+        sku.setEnabled(true);
+        return skus.saveAndFlush(sku);
+    }
+
+    private String inviteCode(Long tenantId) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            StringBuilder code = new StringBuilder();
+            for (int i = 0; i < 12; i++) code.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
+            if (sessions.findByTenantIdAndInviteCode(tenantId, code.toString()).isEmpty()) return code.toString();
+        }
+        throw new IllegalStateException("Unable to allocate group invite code");
+    }
+
+    private Instant min(Instant left, Instant right) {
+        return left.isBefore(right) ? left : right;
+    }
+
+    private String trim(String value, int max) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.trim();
+        return trimmed.substring(0, Math.min(max, trimmed.length()));
     }
 }
-

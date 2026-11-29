@@ -20,18 +20,18 @@ public class GroupBuyController {
 
     @GetMapping
     public ApiResponse<List<GroupBuyDtos.View>> list(@RequestParam(required = false) String status) {
-        return ApiResponse.ok(service.list(TenantContext.require().tenantId(), status));
+        return ApiResponse.ok(service.list(TenantContext.require().tenantId(), status, null));
     }
 
     @GetMapping("/{id}")
     public ApiResponse<GroupBuyDtos.View> detail(@PathVariable Long id) {
-        return ApiResponse.ok(service.get(TenantContext.require().tenantId(), id));
+        return ApiResponse.ok(service.get(TenantContext.require().tenantId(), id, null));
     }
 
     @PostMapping
     public ApiResponse<GroupBuyDtos.View> create(@Valid @RequestBody GroupBuyDtos.CreateRequest request) {
         GroupBuy group = service.create(TenantContext.require().tenantId(), request);
-        return ApiResponse.ok(service.get(group.getTenantId(), group.getId()));
+        return ApiResponse.ok(service.get(group.getTenantId(), group.getId(), null));
     }
 
     @PutMapping("/{id}")

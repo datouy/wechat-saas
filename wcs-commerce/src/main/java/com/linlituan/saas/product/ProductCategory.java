@@ -10,6 +10,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
 
@@ -26,8 +27,16 @@ public class ProductCategory {
     @Column(nullable = false)
     private Long tenantId;
 
+    private Long parentId;
+
     @Column(nullable = false, length = 40)
     private String name;
+
+    @Column(length = 500)
+    private String imageUrl;
+
+    @Column(nullable = false)
+    private Boolean enabled = true;
 
     @Column(nullable = false)
     private Integer sortOrder = 0;
@@ -35,5 +44,9 @@ public class ProductCategory {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @UpdateTimestamp
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
 }
 

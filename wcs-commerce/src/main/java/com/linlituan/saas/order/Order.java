@@ -74,6 +74,7 @@ public class Order {
     private Long couponAmountCent = 0L;
 
     private Long groupBuyId;
+    private Long groupBuySessionId;
 
     @Column(nullable = false, length = 24)
     private String deliveryType = "PICKUP";

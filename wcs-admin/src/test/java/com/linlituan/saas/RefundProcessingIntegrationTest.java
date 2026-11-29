@@ -103,8 +103,8 @@ class RefundProcessingIntegrationTest {
         TenantContext.set(new TenantContext.Context(member.getId(), tenant.getId(), member.getOpenid(), "MEMBER"));
         Order order = orders.createForMember(tenant.getId(), member.getId(),
                 new MemberOrderDtos.CreateRequest(List.of(
-                        new MemberOrderDtos.ItemRequest(product.getId(), 1)),
-                        "异步退款", null, null, "PICKUP", point.getId(), null), "refund-process-idem");
+                        new MemberOrderDtos.ItemRequest(product.getId(), null, 1)),
+                        "异步退款", null, null, "PICKUP", point.getId(), null, null), "refund-process-idem");
         orders.pay(tenant.getId(), order.getId());
         assertEquals(4, products.findById(product.getId()).orElseThrow().getStock());
 

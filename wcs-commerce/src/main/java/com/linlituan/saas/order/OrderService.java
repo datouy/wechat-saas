@@ -10,6 +10,9 @@ import com.linlituan.saas.member.PointsLedgerEntry;
 import com.linlituan.saas.member.PointsLedgerRepository;
 import com.linlituan.saas.product.Product;
 import com.linlituan.saas.product.ProductRepository;
+import com.linlituan.saas.product.ProductSku;
+import com.linlituan.saas.product.ProductSkuRepository;
+import com.linlituan.saas.product.ProductBehaviorService;
 import com.linlituan.saas.security.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,6 +32,8 @@ public class OrderService {
     private final OrderItemRepository items;
     private final OrderRefundRepository refunds;
     private final ProductRepository products;
+    private final ProductSkuRepository skus;
+    private final ProductBehaviorService behavior;
     private final MemberRepository members;
     private final PointsLedgerRepository pointsLedger;
     private final AuditService audit;
@@ -40,7 +45,9 @@ public class OrderService {
     private final List<OrderLifecycleListener> listeners;
 
     public OrderService(OrderRepository orders, OrderItemRepository items, OrderRefundRepository refunds,
-                        ProductRepository products, MemberRepository members, PointsLedgerRepository pointsLedger,
+                        ProductRepository products, ProductSkuRepository skus,
+                        ProductBehaviorService behavior,
+                        MemberRepository members, PointsLedgerRepository pointsLedger,
                         AuditService audit, CouponService coupons, FulfillmentPort fulfillment,
                         GroupBuyPricingPort groupBuys, PaymentModePort paymentModes,
                         RefundGatewayPort refundGateway, List<OrderLifecycleListener> listeners) {
@@ -48,6 +55,8 @@ public class OrderService {
         this.items = items;
         this.refunds = refunds;
         this.products = products;
+        this.skus = skus;
+        this.behavior = behavior;
         this.members = members;
         this.pointsLedger = pointsLedger;
         this.audit = audit;
@@ -83,7 +92,8 @@ public class OrderService {
         FulfillmentPort.FulfillmentInfo fulfillmentInfo = fulfillment.resolve(tenantId, memberId,
                 request.deliveryType(), request.pickupPointId(), request.addressId());
         GroupBuyPricingPort.Quote groupQuote = request.groupBuyId() == null ? null
-                : groupBuys.quote(tenantId, request.groupBuyId(), memberId, request.items().get(0).productId());
+                : groupBuys.quote(tenantId, request.groupBuyId(), request.groupBuySessionId(), memberId,
+                        request.items().get(0).productId(), request.items().get(0).skuId());
 
         List<OrderItem> lines = new ArrayList<>();
         long goodsAmount = 0;
@@ -94,16 +104,21 @@ public class OrderService {
                 throw new ApiException(HttpStatus.CONFLICT, "PRODUCT_OFFLINE", "商品已下架: " + product.getName());
             }
             int quantity = Math.max(1, item.quantity());
-            if (product.getStock() < quantity) {
-                throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "库存不足: " + product.getName());
+            ProductSku sku = resolveSkuForUpdate(tenantId, product, item.skuId());
+            if (sku.getStock() < quantity) {
+                throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "规格库存不足: " + product.getName());
             }
-            long unitPrice = groupQuote == null ? product.getPriceCent() : groupQuote.priceCent();
-            product.setStock(product.getStock() - quantity);
+            long unitPrice = groupQuote == null ? sku.getPriceCent() : groupQuote.priceCent();
+            sku.setStock(sku.getStock() - quantity);
+            skus.save(sku);
+            product.setStock(Math.max(0, product.getStock() - quantity));
             products.save(product);
 
             OrderItem line = new OrderItem();
             line.setProductId(product.getId());
             line.setProductName(product.getName());
+            line.setSkuId(sku.getId());
+            line.setSkuName(sku.getSpecName());
             line.setUnitPriceCent(unitPrice);
             line.setQuantity(quantity);
             line.setSubtotalCent(Math.multiplyExact(unitPrice, quantity));
@@ -128,6 +143,7 @@ public class OrderService {
         order.setCouponAmountCent(couponAmount);
         order.setPayAmountCent(payAmount);
         order.setGroupBuyId(request.groupBuyId());
+        order.setGroupBuySessionId(request.groupBuySessionId());
         order.setDeliveryType(fulfillmentInfo.deliveryType());
         order.setPickupPointId(fulfillmentInfo.pickupPointId());
         order.setPickupPointName(fulfillmentInfo.pickupPointName());
@@ -145,7 +161,8 @@ public class OrderService {
             items.save(line);
         }
         if (request.groupBuyId() != null) {
-            groupBuys.attachOrder(tenantId, request.groupBuyId(), memberId, order.getId());
+            groupBuys.attachOrder(tenantId, request.groupBuyId(), request.groupBuySessionId(), memberId,
+                    order.getId(), order.getOrderNo());
         }
         if (coupon != null) {
             coupons.reserve(tenantId, coupon.getId(), memberId, order.getId());
@@ -188,6 +205,14 @@ public class OrderService {
                 product.setSales(product.getSales() + line.getQuantity());
                 products.save(product);
             }
+            if (line.getSkuId() != null) {
+                ProductSku sku = skus.findForUpdate(line.getSkuId(), tenantId, line.getProductId()).orElse(null);
+                if (sku != null) {
+                    sku.setSales(sku.getSales() + line.getQuantity());
+                    skus.save(sku);
+                }
+            }
+            behavior.recordPurchase(order, line);
         }
         if (order.getCouponId() != null) {
             coupons.use(tenantId, order.getCouponId(), order.getId());
@@ -242,6 +267,7 @@ public class OrderService {
         order.setCancelledAt(Instant.now());
         order.setRemark(trim(reason, 200));
         orders.save(order);
+        listeners.forEach(listener -> listener.onCancelled(order));
         audit(tenantId, "order.cancel", "order", String.valueOf(id),
                 Map.of("orderNo", order.getOrderNo(), "reason", order.getRemark()));
         return order;
@@ -369,7 +395,47 @@ public class OrderService {
             product.setStock(product.getStock() + item.getQuantity());
             product.setSales(Math.max(0, product.getSales() - item.getQuantity()));
             products.save(product);
+            if (item.getSkuId() != null) {
+                ProductSku sku = skus.findForUpdate(item.getSkuId(), tenantId, item.getProductId()).orElse(null);
+                if (sku != null) {
+                    sku.setStock(sku.getStock() + item.getQuantity());
+                    sku.setSales(Math.max(0, sku.getSales() - item.getQuantity()));
+                    skus.save(sku);
+                }
+            }
         }
+    }
+
+    private ProductSku resolveSkuForUpdate(Long tenantId, Product product, Long skuId) {
+        ProductSku sku;
+        if (skuId == null) {
+            sku = skus.findFirstByTenantIdAndProductIdAndEnabledTrueOrderByIdAsc(tenantId, product.getId())
+                    .orElseGet(() -> createDefaultSku(product));
+            sku = skus.findForUpdate(sku.getId(), tenantId, product.getId()).orElse(sku);
+        } else {
+            sku = skus.findForUpdate(skuId, tenantId, product.getId())
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "SKU_INVALID", "商品规格不存在"));
+        }
+        if (!Boolean.TRUE.equals(sku.getEnabled())) {
+            throw new ApiException(HttpStatus.CONFLICT, "SKU_DISABLED", "商品规格已停用");
+        }
+        return sku;
+    }
+
+    private ProductSku createDefaultSku(Product product) {
+        ProductSku sku = new ProductSku();
+        sku.setTenantId(product.getTenantId());
+        sku.setProductId(product.getId());
+        sku.setSkuCode("DEFAULT-" + product.getId());
+        sku.setSpecJson("{}");
+        sku.setSpecName("默认规格");
+        sku.setPriceCent(product.getPriceCent());
+        sku.setOriginalPriceCent(product.getOriginalPriceCent());
+        sku.setStock(product.getStock());
+        sku.setSales(product.getSales());
+        sku.setImageUrl(product.getImageUrl());
+        sku.setEnabled(true);
+        return skus.saveAndFlush(sku);
     }
 
     private void audit(Long tenantId, String action, String resource, String resourceId, Object detail) {

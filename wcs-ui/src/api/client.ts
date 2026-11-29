@@ -1,9 +1,10 @@
 import axios from 'axios'
 import type {
-  ApiEnvelope, AppointmentRow, AppointmentServiceRow, AuditRow, CouponRow, CouponTemplateRow,
+  ApiEnvelope, AppointmentRow, AppointmentServiceRow, AuditRow, CategoryNode, CouponRow, CouponTemplateRow,
   DashboardData, FormRow, FormStatsRow, GroupBuyRow, InventoryAdjustmentRow, LoginResult,
   MemberRow, OrderDetailRow, OrderPageRow, PageResult, PointsView, ProductRow, RefundRow,
   ProductUpsertPayload, PlatformTenantCreatePayload, PlatformTenantRow, PlatformTenantStatus,
+  RankingBoardRow, RankingConfigRow,
   SubscriptionAdminData, TenantInfo, TenantUserRow, TenantUserRole, TenantUserStatus
 } from '../types'
 
@@ -47,8 +48,11 @@ export const api = {
   dashboard() {
     return unwrap<DashboardData>(client.get('/admin/dashboard'))
   },
-  products(params: { keyword?: string; page?: number; size?: number }) {
+  products(params: { keyword?: string; categoryId?: number; sort?: string; onSale?: boolean; lowStock?: boolean; page?: number; size?: number }) {
     return unwrap<PageResult<ProductRow>>(client.get('/admin/products', { params }))
+  },
+  product(id: number) {
+    return unwrap<ProductRow>(client.get('/admin/products/' + id))
   },
   createProduct(payload: ProductUpsertPayload) {
     return unwrap<ProductRow>(client.post('/admin/products', payload))
@@ -62,7 +66,7 @@ export const api = {
   adjustments(id: number) {
     return unwrap<InventoryAdjustmentRow[]>(client.get('/admin/products/' + id + '/inventory-adjustments'))
   },
-  adjustStock(id: number, payload: { delta: number; reason: string }) {
+  adjustStock(id: number, payload: { skuId?: number | null; delta: number; reason: string }) {
     return unwrap<InventoryAdjustmentRow>(client.post('/admin/products/' + id + '/inventory-adjustments', payload))
   },
   undoAdjustment(id: number) {
@@ -123,6 +127,27 @@ export const api = {
   },
   cancelGroupBuy(id: number) {
     return unwrap<GroupBuyRow>(client.post('/admin/group-buys/' + id + '/cancel'))
+  },
+  productCategories() {
+    return unwrap<CategoryNode[]>(client.get('/admin/product-categories'))
+  },
+  createProductCategory(payload: Record<string, unknown>) {
+    return unwrap<CategoryNode>(client.post('/admin/product-categories', payload))
+  },
+  updateProductCategory(id: number, payload: Record<string, unknown>) {
+    return unwrap<CategoryNode>(client.put('/admin/product-categories/' + id, payload))
+  },
+  deleteProductCategory(id: number) {
+    return unwrap<void>(client.delete('/admin/product-categories/' + id))
+  },
+  rankingConfigs() {
+    return unwrap<RankingConfigRow[]>(client.get('/admin/rankings/configs'))
+  },
+  updateRankingConfig(type: string, payload: Record<string, unknown>) {
+    return unwrap<RankingConfigRow>(client.put('/admin/rankings/configs/' + type, payload))
+  },
+  rankingPreview(type: string, days?: number) {
+    return unwrap<RankingBoardRow>(client.get('/admin/rankings/preview', { params: { type, days } }))
   },
   forms() {
     return unwrap<FormRow[]>(client.get('/admin/forms'))

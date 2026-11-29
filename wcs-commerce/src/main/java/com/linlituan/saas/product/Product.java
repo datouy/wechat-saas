@@ -38,6 +38,18 @@ public class Product {
     @Column(length = 500)
     private String imageUrl;
 
+    @Column(columnDefinition = "TEXT")
+    private String detailHtml;
+
+    @Column(columnDefinition = "TEXT")
+    private String galleryJson = "[]";
+
+    @Column(length = 24)
+    private String unit = "件";
+
+    @Column(length = 1000)
+    private String searchText;
+
     @Column(nullable = false)
     private Long priceCent;
 

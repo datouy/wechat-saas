@@ -24,6 +24,7 @@ public class CartItem {
     private Long memberId;
     @Column(nullable = false)
     private Long productId;
+    private Long skuId;
     @Column(nullable = false)
     private Integer quantity;
     @CreationTimestamp

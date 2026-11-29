@@ -40,7 +40,7 @@ async function remove(item) {
 
 function checkout() {
   if (!items.value.length) return
-  const lines = items.value.map(item => ({ productId: item.productId, quantity: item.quantity }))
+  const lines = items.value.map(item => ({ productId: item.productId, skuId: item.skuId, quantity: item.quantity }))
   uni.setStorageSync('checkout_lines', lines)
   uni.setStorageSync('checkout_from_cart', true)
   uni.navigateTo({ url: '/pages/checkout/checkout?fromCart=1' })
@@ -59,7 +59,7 @@ onShow(load)
       <view v-for="item in items" :key="item.id" class="item glass">
         <view>
           <view class="name">{{ item.productName }}</view>
-          <view class="muted">{{ money(item.unitPriceCent) }} · 库存 {{ item.stock }}</view>
+          <view class="muted">{{ item.skuName }} · {{ money(item.unitPriceCent) }} · 库存 {{ item.stock }}</view>
         </view>
         <view class="item-actions">
           <button @click="change(item, -1)">−</button><text>{{ item.quantity }}</text><button @click="change(item, 1)">+</button>
