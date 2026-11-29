@@ -9,7 +9,7 @@ jobs:
   wcs-admin:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,7 +21,7 @@ jobs:
   wcs-ui:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -37,7 +37,7 @@ jobs:
   wcs-mobile:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -57,15 +57,19 @@ jobs:
     runs-on: ubuntu-latest
     needs: [wcs-admin, wcs-ui, wcs-mobile]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Prepare production environment
         run: cp .env.example .env
       - name: Validate Compose model
         run: docker compose config
       - name: Validate Caddy configuration
         run: docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --config /etc/caddy/Caddyfile
-      - name: Build containers
-        run: docker compose build wcs-admin wcs-ui wcs-mobile
+      - name: Build backend image
+        run: docker compose build wcs-admin
+      - name: Build admin UI image
+        run: docker compose build wcs-ui
+      - name: Build mobile H5 image
+        run: docker compose build wcs-mobile
       - name: Start database, cache and backend
         run: docker compose up -d mysql redis wcs-admin
       - name: Wait for backend readiness
