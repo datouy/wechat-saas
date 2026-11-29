@@ -8,7 +8,7 @@ ENV VITE_BASE=$VITE_BASE \
     VITE_API_BASE=$VITE_API_BASE \
     VITE_DEFAULT_TENANT=$VITE_DEFAULT_TENANT \
     VITE_ALLOW_MOCK_LOGIN=$VITE_ALLOW_MOCK_LOGIN
-COPY package*.json ./
+COPY package*.json .npmrc ./
 RUN npm ci
 COPY . .
 RUN npm run build:h5
