@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linlituan.saas.order.Order;
 import com.linlituan.saas.order.OrderLifecycleListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Map;
 
@@ -13,12 +16,18 @@ public class OrderNotificationListener implements OrderLifecycleListener {
     private final TenantWechatConfigService configs;
     private final NotificationOutboxRepository outbox;
     private final ObjectMapper objectMapper;
+    private final NotificationCenterService notifications;
+    private final TransactionTemplate transactions;
 
     public OrderNotificationListener(TenantWechatConfigService configs, NotificationOutboxRepository outbox,
-                                     ObjectMapper objectMapper) {
+                                     ObjectMapper objectMapper, NotificationCenterService notifications,
+                                     PlatformTransactionManager transactionManager) {
         this.configs = configs;
         this.outbox = outbox;
         this.objectMapper = objectMapper;
+        this.notifications = notifications;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
@@ -36,6 +45,16 @@ public class OrderNotificationListener implements OrderLifecycleListener {
     }
 
     private void enqueue(Order order, String event, String title, Map<String, Object> data) {
+        try {
+            transactions.executeWithoutResult(status -> notifications.send(
+                    new com.linlituan.saas.common.NotificationRequested(
+                            order.getTenantId(), order.getMemberId(), event, title,
+                            event.equals("orderPaid") ? "订单 " + order.getOrderNo() + " 已支付"
+                                    : "订单 " + order.getOrderNo() + " 已退款",
+                            "pages/orders/orders", java.util.List.of("IN_APP"))));
+        } catch (Exception ignored) {
+            // Notification persistence must not roll back the order transition.
+        }
         Map<String, Map<String, Object>> templates = templates(order.getTenantId());
         Map<String, Object> config = templates.get(event);
         if (config == null) return;
