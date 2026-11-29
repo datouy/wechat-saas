@@ -16,6 +16,7 @@ const remark = ref('')
 const fromCart = ref(false)
 const groupBuyId = ref('')
 const groupBuySessionId = ref('')
+const seckillActivityId = ref('')
 const submitting = ref(false)
 const idempotencyKey = ref(newIdempotencyKey())
 const couponOptions = computed(() => ['不使用优惠券', ...coupons.value.filter(item => item.status === 'UNUSED').map(item => `${item.name}（减${money(item.amountCent)}）`)])
@@ -50,7 +51,34 @@ async function submit() {
     uni.showToast({ title: '请选择自提点', icon: 'none' }); return
   }
   submitting.value = true
+  let seckillLoading = false
   try {
+    if (seckillActivityId.value) {
+      const request = await api.startSeckill(Number(seckillActivityId.value), {
+        quantity: lines.value[0].quantity,
+        deliveryType: deliveryType.value,
+        pickupPointId: deliveryType.value === 'PICKUP' ? Number(selectedPickup.value) : null,
+        addressId: deliveryType.value === 'HOME' ? Number(selectedAddress.value) : null,
+        couponId: selectedCoupon.value || null,
+        remark: remark.value
+      }, idempotencyKey.value)
+      uni.showLoading({ title: '排队抢购中', mask: true })
+      seckillLoading = true
+      const completed = await pollSeckill(request.requestNo)
+      if (completed.status === 'REQUESTED') {
+        uni.showToast({ title: '请求仍在排队，稍后可在订单中查看', icon: 'none' })
+        setTimeout(() => uni.switchTab({ url: '/pages/orders/orders' }), 500)
+        return
+      }
+      if (completed.status !== 'COMPLETED' || !completed.orderId) {
+        throw new Error(completed.errorMessage || '秒杀失败，请稍后重试')
+      }
+      uni.removeStorageSync('checkout_lines')
+      uni.removeStorageSync('checkout_from_cart')
+      uni.showToast({ title: '抢购成功，请支付', icon: 'success' })
+      setTimeout(() => uni.switchTab({ url: '/pages/orders/orders' }), 500)
+      return
+    }
     const order = await api.createOrder({
       items: lines.value,
       remark: remark.value,
@@ -69,14 +97,29 @@ async function submit() {
   } catch (err) {
     uni.showToast({ title: err.message || '下单失败', icon: 'none' })
   } finally {
+    if (seckillLoading) uni.hideLoading()
     submitting.value = false
   }
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+async function pollSeckill(requestNo) {
+  for (let index = 0; index < 20; index += 1) {
+    const current = await api.seckillRequest(requestNo)
+    if (current.status === 'COMPLETED' || current.status === 'FAILED') return current
+    await sleep(600)
+  }
+  return { status: 'REQUESTED', errorMessage: '请求仍在排队，请稍后在订单中查看' }
 }
 
 onLoad(async options => {
   fromCart.value = options.fromCart === '1'
   groupBuyId.value = options.groupBuyId || ''
   groupBuySessionId.value = options.groupBuySessionId || ''
+  seckillActivityId.value = options.seckillActivityId || ''
   if (fromCart.value) {
     lines.value = uni.getStorageSync('checkout_lines') || []
   } else if (options.productId) {
