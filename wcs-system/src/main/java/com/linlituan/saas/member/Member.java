@@ -45,6 +45,10 @@ public class Member {
     @Column(nullable = false)
     private Integer orderCount = 0;
 
+    private Long levelId;
+    @Column(nullable = false)
+    private Long growth = 0L;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

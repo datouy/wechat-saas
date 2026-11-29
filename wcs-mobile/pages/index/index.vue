@@ -7,6 +7,7 @@ const hotProducts = ref([])
 const recommendations = ref([])
 const groupBuys = ref([])
 const productRanking = ref(null)
+const storefront = ref(null)
 const loading = ref(true)
 const error = ref('')
 const inviteCode = ref('')
@@ -17,6 +18,7 @@ function goLogin() { uni.navigateTo({ url: '/pages/login/login' }) }
 function goProducts() { uni.switchTab({ url: '/pages/products/products' }) }
 function openProduct(product) { uni.navigateTo({ url: '/pages/product-detail/product-detail?id=' + product.id }) }
 function openCart() { uni.navigateTo({ url: '/pages/cart/cart' }) }
+function openMarketing() { uni.navigateTo({ url: '/pages/marketing/marketing' }) }
 function statusLabel(status) { return { OPEN: '拼团中', SUCCESS: '已成团', FAILED: '未成团', CANCELLED: '已取消' }[status] || status }
 
 function checkoutGroup(activity, session) {
@@ -73,13 +75,14 @@ async function authorizeSubscriptions() {
 async function load() {
   if (!uni.getStorageSync('wechat_saas_token')) { goLogin(); return }
   try {
-    const [hot, recommended, groups, ranking] = await Promise.all([
-      api.hotProducts(7, 6), api.recommendations(6), api.groupBuys(), api.ranking('PRODUCT', 7)
+    const [hot, recommended, groups, ranking, home] = await Promise.all([
+      api.hotProducts(7, 6), api.recommendations(6), api.groupBuys(), api.ranking('PRODUCT', 7), api.storefront()
     ])
     hotProducts.value = hot || []
     recommendations.value = recommended || []
     groupBuys.value = (groups || []).slice(0, 6)
     productRanking.value = ranking
+    storefront.value = home
     await processInvite()
   } catch (err) {
     error.value = err.message || '加载失败'
@@ -93,15 +96,30 @@ onShareAppMessage(() => ({
   title: sharingSession.value ? `一起拼「${sharingSession.value.activityTitle}」` : '邻里团，一起买更划算',
   path: sharingSession.value ? `/pages/index/index?inviteCode=${sharingSession.value.inviteCode}` : '/pages/index/index'
 }))
+
+function openBanner(banner) {
+  if (banner.linkUrl && String(banner.linkUrl).startsWith('/pages/')) uni.navigateTo({ url: banner.linkUrl })
+  else if (banner.linkUrl) uni.setClipboardData({ data: banner.linkUrl, success() { uni.showToast({ title: '链接已复制', icon: 'success' }) } })
+}
+
+function openTopic(page) { uni.navigateTo({ url: '/pages/topic/topic?slug=' + encodeURIComponent(page.slug) }) }
+function openPost(post) { uni.navigateTo({ url: '/pages/content-post/content-post?id=' + post.id }) }
 </script>
 
 <template>
   <view class="page-pad">
     <view class="topline"><view><text class="eyebrow">NEIGHBORHOOD MARKET</text><view class="title">邻里团</view></view><view class="member-dot" @click="uni.switchTab({ url: '/pages/mine/mine' })">邻</view></view>
-    <view class="hero glass"><text class="hero-tag">今天，社区好物正在靠近</text><view class="hero-title">把新鲜和信任<br />一起送到家。</view><view class="hero-actions"><button class="primary-button" @click="goProducts">逛社区好物</button><button class="quiet-button" @click="uni.switchTab({ url: '/pages/orders/orders' })">我的订单</button><button class="quiet-button" @click="openCart">购物车</button><button class="quiet-button" @click="authorizeSubscriptions">订阅提醒</button></view><view class="hero-orb">邻</view></view>
+    <swiper v-if="storefront?.banners?.length" class="banner-swiper" indicator-dots autoplay circular>
+      <swiper-item v-for="banner in storefront.banners" :key="banner.id" @click="openBanner(banner)"><image :src="banner.imageUrl" mode="aspectFill" class="banner-image" /></swiper-item>
+    </swiper>
+    <view class="hero glass"><text class="hero-tag">今天，社区好物正在靠近</text><view class="hero-title">把新鲜和信任<br />一起送到家。</view><view class="hero-actions"><button class="primary-button" @click="goProducts">逛社区好物</button><button class="quiet-button" @click="openMarketing">限时活动</button><button class="quiet-button" @click="uni.switchTab({ url: '/pages/orders/orders' })">我的订单</button><button class="quiet-button" @click="openCart">购物车</button><button class="quiet-button" @click="authorizeSubscriptions">订阅提醒</button></view><view class="hero-orb">邻</view></view>
     <view v-if="error" class="error-line">{{ error }}</view>
     <view v-if="loading" class="loading glass">正在把社区好物装进玻璃盒…</view>
     <template v-else>
+      <view v-if="storefront?.pages?.length || storefront?.posts?.length" class="editorial-strip">
+        <view v-for="page in storefront.pages" :key="'page-' + page.id" class="editorial-card glass" @click="openTopic(page)"><text class="eyebrow">TOPIC</text><view class="editorial-title">{{ page.title }}</view><text class="muted">专题精选 →</text></view>
+        <view v-for="post in storefront.posts.slice(0, 2)" :key="'post-' + post.id" class="editorial-card glass" @click="openPost(post)"><text class="eyebrow">JOURNAL</text><view class="editorial-title">{{ post.title }}</view><text class="muted">{{ post.summary || '内容种草 →' }}</text></view>
+      </view>
       <view class="section-head"><view><text class="eyebrow">HOT NOW</text><view class="section-title">今日热榜</view></view><text class="more-link" @click="goProducts">全部好物 →</text></view>
       <view class="product-grid"><view v-for="(product, index) in hotProducts" :key="product.id" class="product-card glass" @click="openProduct(product)"><view class="rank-chip">{{ index + 1 }}</view><view class="product-mark">{{ product.name.slice(0, 1) }}</view><view class="product-name">{{ product.name }}</view><view class="product-desc">{{ product.description || '社区热销' }}</view><view class="product-foot"><text class="price">{{ money(product.priceCent) }}</text><text class="stock">销量 {{ product.sales }}</text></view></view></view>
 
@@ -138,9 +156,14 @@ onShareAppMessage(() => ({
 .title { margin-top: 4rpx; font-family: Georgia, "Songti SC", serif; font-size: 52rpx; letter-spacing: 2rpx; }
 .member-dot { width: 76rpx; height: 76rpx; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.5); border: 1rpx solid rgba(255,255,255,.7); color: #a7462e; font-family: Georgia, serif; font-size: 30rpx; }
 .hero { position: relative; margin-top: 34rpx; padding: 46rpx 38rpx; overflow: hidden; }
+.banner-swiper { height: 280rpx; margin-top: 26rpx; overflow: hidden; border-radius: 30rpx; }
+.banner-image { width: 100%; height: 100%; }
 .hero-tag { color: #a7462e; font-size: 22rpx; }.hero-title { position: relative; z-index: 1; margin-top: 18rpx; font-family: Georgia, "Songti SC", serif; font-size: 56rpx; line-height: 1.16; letter-spacing: -2rpx; }
 .hero-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 14rpx; margin-top: 34rpx; }.primary-button, .quiet-button { min-height: 76rpx; padding: 0 26rpx; border-radius: 999rpx; font-size: 23rpx; }.primary-button { background: #c45b3c; color: #fff; }.quiet-button { background: rgba(255,255,255,.4); border: 1rpx solid rgba(255,255,255,.65); color: #2b1f1a; }.hero-orb { position: absolute; right: -34rpx; bottom: -60rpx; color: rgba(196,91,60,.08); font-family: Georgia, serif; font-size: 260rpx; }
 .section-head { margin-top: 44rpx; display: flex; align-items: flex-end; justify-content: space-between; }.section-title { margin-top: 6rpx; font-family: Georgia, "Songti SC", serif; font-size: 38rpx; }.more-link { color: #a7462e; font-size: 22rpx; }
+.editorial-strip { margin-top: 34rpx; display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; }
+.editorial-card { padding: 22rpx; display: grid; gap: 8rpx; }
+.editorial-title { font-family: Georgia, "Songti SC", serif; font-size: 28rpx; line-height: 1.25; }
 .product-grid { margin-top: 20rpx; display: grid; grid-template-columns: 1fr 1fr; gap: 16rpx; }.product-card { position: relative; padding: 24rpx; }.product-mark { width: 70rpx; height: 70rpx; display: grid; place-items: center; border-radius: 22rpx; background: rgba(196,91,60,.16); color: #a7462e; font-family: Georgia, serif; font-size: 30rpx; }.product-name { margin-top: 18rpx; font-size: 26rpx; font-weight: 700; }.product-desc { min-height: 58rpx; margin-top: 6rpx; color: #7d685e; font-size: 20rpx; line-height: 1.5; }.product-foot { margin-top: 18rpx; display: flex; align-items: baseline; justify-content: space-between; }.price { font-size: 30rpx; font-weight: 700; }.stock, .muted { color: #7d685e; font-size: 18rpx; }.rank-chip { position: absolute; right: 16rpx; top: 14rpx; width: 42rpx; height: 42rpx; display: grid; place-items: center; border-radius: 50%; background: #c45b3c; color: #fff; font-size: 19rpx; }
 .group-list { margin-top: 20rpx; display: grid; gap: 16rpx; }.group-card { padding: 24rpx; }.group-top, .group-foot, .session-row { display: flex; justify-content: space-between; align-items: center; gap: 14rpx; }.group-name { margin-top: 14rpx; font-size: 30rpx; font-weight: 700; }.group-desc { margin-top: 6rpx; color: #7d685e; font-size: 21rpx; }.session-row { margin-top: 14rpx; padding: 16rpx; border-radius: 20rpx; background: rgba(255,255,255,.36); }.session-row text { display: block; }.session-leader { font-size: 22rpx; font-weight: 700; }.session-actions { display: flex; gap: 8rpx; flex-wrap: wrap; justify-content: flex-end; }.mini-button { min-height: 54rpx; padding: 0 16rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 18rpx; }.mini-button.quiet, .mini-button.share { background: rgba(255,255,255,.5); color: #a7462e; }.group-foot { margin-top: 16rpx; }.join-button { min-height: 64rpx; padding: 0 24rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 22rpx; }
 .ranking-card { margin-top: 18rpx; padding: 18rpx 22rpx; }.ranking-row { display: grid; grid-template-columns: 42rpx 1fr auto; align-items: center; gap: 12rpx; padding: 14rpx 0; border-bottom: 1rpx solid rgba(255,255,255,.3); font-size: 22rpx; }.ranking-no { width: 34rpx; height: 34rpx; display: grid; place-items: center; border-radius: 10rpx; background: rgba(196,91,60,.15); color: #a7462e; font-size: 18rpx; }.ranking-empty { padding: 20rpx; text-align: center; }

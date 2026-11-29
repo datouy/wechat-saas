@@ -11,6 +11,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/coupons")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("marketing.manage")
 public class CouponController {
     private final CouponService service;
 

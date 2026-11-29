@@ -4,6 +4,7 @@ import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
+import com.linlituan.saas.risk.RiskControlService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,13 +20,15 @@ public class CouponService {
     private final CouponRepository coupons;
     private final MemberRepository members;
     private final AuditService audit;
+    private final RiskControlService risk;
 
     public CouponService(CouponTemplateRepository templates, CouponRepository coupons,
-                         MemberRepository members, AuditService audit) {
+                         MemberRepository members, AuditService audit, RiskControlService risk) {
         this.templates = templates;
         this.coupons = coupons;
         this.members = members;
         this.audit = audit;
+        this.risk = risk;
     }
 
     @Transactional
@@ -60,6 +63,7 @@ public class CouponService {
 
     @Transactional
     public Coupon claim(Long tenantId, Long templateId, Long memberId) {
+        risk.check(tenantId, memberId, "COUPON_CLAIM", "COUPON_TEMPLATE", String.valueOf(templateId));
         CouponTemplate template = templates.findByIdAndTenantIdForUpdate(templateId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "优惠券模板不存在"));
         if (!Boolean.TRUE.equals(template.getEnabled())) {

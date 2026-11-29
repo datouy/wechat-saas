@@ -1,0 +1,43 @@
+package com.linlituan.saas.membership;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.hibernate.annotations.CreationTimestamp;
+
+import java.time.Instant;
+
+@Entity
+@Table(name = "saas_marketing_campaigns")
+@Getter
+@Setter
+@NoArgsConstructor
+public class MarketingCampaign {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable = false)
+    private Long tenantId;
+    @Column(nullable = false, length = 80)
+    private String name;
+    @Column(nullable = false, length = 24)
+    private String audienceType;
+    private Long levelId;
+    private Long tagId;
+    @Column(nullable = false)
+    private Integer minOrders = 0;
+    private Long couponTemplateId;
+    @Column(nullable = false, length = 120)
+    private String messageTitle;
+    @Column(nullable = false, length = 1000)
+    private String messageContent;
+    @Column(nullable = false, length = 24)
+    private String status = "DRAFT";
+    @Column(nullable = false)
+    private Integer recipientCount = 0;
+    private Instant sentAt;
+    @CreationTimestamp
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+}

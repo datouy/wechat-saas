@@ -21,6 +21,7 @@ import java.time.Instant;
 @RestController
 @RequestMapping("/api/admin/members")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("member.manage")
 public class MemberController {
     private final MemberRepository members;
     private final PointsService points;
