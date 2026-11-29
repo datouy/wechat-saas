@@ -57,6 +57,17 @@ app:
     enabled: false
   outbox:
     poll-ms: 15000
+  notification:
+    poll-ms: 3000
+  sms:
+    provider: mock
+    http:
+      endpoint: ""
+      token: ""
+      sign-name: 邻里团
+  privacy:
+    policy-version: "2026-11"
+    required-scopes: profile,order,delivery,marketing
   refund:
     poll-ms: 60000
     initial-delay-ms: 60000
@@ -67,10 +78,37 @@ app:
     expire-minutes: 30
     poll-ms: 60000
     initial-delay-ms: 60000
+  after-sale:
+    sla-hours: 48
+    poll-ms: 60000
+    initial-delay-ms: 60000
+  logistics:
+    provider: mock
+    kuaidi100:
+      customer: ""
+      key: ""
+    waybill:
+      endpoint: https://api.kuaidi100.com/label/order
+      partner-id: ""
+      partner-key: ""
+      template-id: ""
+      sender-name: 邻里团仓配
+      sender-phone: ""
+      sender-address: ""
   cors:
     allowed-origins: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174
   seed:
     enabled: true
+  storage:
+    provider: local
+    local-dir: ./data/assets
+    public-base-url: ""
+    max-file-size-mb: 8
+    minio:
+      endpoint: http://127.0.0.1:9000
+      access-key: minioadmin
+      secret-key: minioadmin-change-me
+      bucket: wechat-saas-assets
 
   wechat:
     mock: true
