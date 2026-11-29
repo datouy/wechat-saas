@@ -17,11 +17,14 @@ public class CommissionService implements OrderLifecycleListener {
     private final CommissionRepository commissions;
     private final LeaderRepository leaders;
     private final AuditService audit;
+    private final LeaderFinanceService finance;
 
-    public CommissionService(CommissionRepository commissions, LeaderRepository leaders, AuditService audit) {
+    public CommissionService(CommissionRepository commissions, LeaderRepository leaders, AuditService audit,
+                             LeaderFinanceService finance) {
         this.commissions = commissions;
         this.leaders = leaders;
         this.audit = audit;
+        this.finance = finance;
     }
 
     @Override
@@ -43,6 +46,7 @@ public class CommissionService implements OrderLifecycleListener {
         commission.setAmountCent(order.getPayAmountCent() * leader.getCommissionRateBps() / 10000);
         commission.setStatus("PENDING");
         commissions.save(commission);
+        finance.addPending(order.getTenantId(), leader.getId(), commission.getAmountCent());
         audit.recordAsSystem(order.getTenantId(), "commission.create", "commission",
                 String.valueOf(commission.getId()), Map.of("orderNo", order.getOrderNo(),
                         "amountCent", commission.getAmountCent()));
@@ -52,8 +56,14 @@ public class CommissionService implements OrderLifecycleListener {
     public void onRefunded(Order order, long refundAmountCent, boolean fullRefund) {
         if (!fullRefund) return;
         commissions.findByTenantIdAndOrderId(order.getTenantId(), order.getId()).ifPresent(commission -> {
-            commission.setStatus("SETTLED".equals(commission.getStatus()) ? "REFUND_AFTER_SETTLEMENT" : "CANCELLED");
+            boolean wasSettled = "SETTLED".equals(commission.getStatus());
+            commission.setStatus(wasSettled ? "REFUND_AFTER_SETTLEMENT" : "CANCELLED");
             commissions.save(commission);
+            if (wasSettled) {
+                finance.reverseSettled(order.getTenantId(), commission.getLeaderId(), commission.getAmountCent());
+            } else {
+                finance.reversePending(order.getTenantId(), commission.getLeaderId(), commission.getAmountCent());
+            }
             audit.recordAsSystem(order.getTenantId(), "commission.cancel", "commission",
                     String.valueOf(commission.getId()), Map.of("orderNo", order.getOrderNo()));
         });
@@ -74,6 +84,7 @@ public class CommissionService implements OrderLifecycleListener {
         commission.setStatus("SETTLED");
         commission.setSettledAt(Instant.now());
         commissions.save(commission);
+        finance.settle(tenantId, commission.getLeaderId(), commission.getAmountCent());
         audit.record("commission.settle", "commission", String.valueOf(id),
                 Map.of("amountCent", commission.getAmountCent()));
         return CommunityDtos.CommissionView.from(commission);
