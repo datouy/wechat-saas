@@ -42,6 +42,10 @@ public class UserAccount {
     @Column(nullable = false, length = 24)
     private String status = "ACTIVE";
 
+    private Long storeId;
+    @Column(columnDefinition = "TEXT")
+    private String permissionsJson;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

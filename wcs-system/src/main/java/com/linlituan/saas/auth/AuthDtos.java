@@ -2,6 +2,8 @@ package com.linlituan.saas.auth;
 
 import jakarta.validation.constraints.NotBlank;
 
+import java.util.List;
+
 public final class AuthDtos {
     private AuthDtos() {
     }
@@ -19,7 +21,8 @@ public final class AuthDtos {
     ) {
     }
 
-    public record UserView(Long id, String username, String displayName, String role) {
+    public record UserView(Long id, String username, String displayName, String role,
+                           Long storeId, List<String> permissions) {
     }
 
     public record TenantView(Long id, String code, String name, String status) {

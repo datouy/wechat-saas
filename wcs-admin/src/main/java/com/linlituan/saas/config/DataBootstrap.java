@@ -18,6 +18,8 @@ import com.linlituan.saas.product.ProductCategoryRepository;
 import com.linlituan.saas.product.ProductRepository;
 import com.linlituan.saas.tenant.Tenant;
 import com.linlituan.saas.tenant.TenantRepository;
+import com.linlituan.saas.tenant.Store;
+import com.linlituan.saas.tenant.StoreRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -42,11 +44,13 @@ public class DataBootstrap implements ApplicationRunner {
     private final PasswordEncoder passwordEncoder;
     private final CommunityRepository communities;
     private final PickupPointRepository pickupPoints;
+    private final StoreRepository stores;
 
     public DataBootstrap(Environment environment, TenantRepository tenants, UserAccountRepository users,
                          MemberRepository members, ProductCategoryRepository categories, ProductRepository products,
                          OrderRepository orders, OrderItemRepository orderItems, PasswordEncoder passwordEncoder,
-                         CommunityRepository communities, PickupPointRepository pickupPoints) {
+                         CommunityRepository communities, PickupPointRepository pickupPoints,
+                         StoreRepository stores) {
         this.environment = environment;
         this.tenants = tenants;
         this.users = users;
@@ -58,6 +62,7 @@ public class DataBootstrap implements ApplicationRunner {
         this.passwordEncoder = passwordEncoder;
         this.communities = communities;
         this.pickupPoints = pickupPoints;
+        this.stores = stores;
     }
 
     @Override
@@ -73,6 +78,14 @@ public class DataBootstrap implements ApplicationRunner {
         tenant.setName("邻里团示范社区");
         tenant.setStatus("ACTIVE");
         tenants.save(tenant);
+
+        Store store = new Store();
+        store.setTenantId(tenant.getId());
+        store.setCode("default");
+        store.setName("邻里团示范门店");
+        store.setEnabled(true);
+        store.setIsDefault(true);
+        stores.save(store);
 
         UserAccount admin = new UserAccount();
         admin.setTenantId(tenant.getId());

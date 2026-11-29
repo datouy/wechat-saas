@@ -5,17 +5,22 @@ import com.linlituan.saas.security.TenantContext;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import com.linlituan.saas.security.PermissionService;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin/users")
 @PreAuthorize("hasRole('OWNER')")
+@com.linlituan.saas.common.RequirePermission("staff.manage")
 public class UserAdminController {
     private final UserAdminService service;
+    private final PermissionService permissions;
 
-    public UserAdminController(UserAdminService service) {
+    public UserAdminController(UserAdminService service, PermissionService permissions) {
         this.service = service;
+        this.permissions = permissions;
     }
 
     @GetMapping
@@ -39,5 +44,10 @@ public class UserAdminController {
                                            @Valid @RequestBody UserAdminDtos.PasswordResetRequest request) {
         service.resetPassword(TenantContext.require().tenantId(), id, request);
         return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/permissions")
+    public ApiResponse<Map<String, String>> permissionCatalog() {
+        return ApiResponse.ok(permissions.catalog());
     }
 }

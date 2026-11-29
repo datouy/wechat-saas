@@ -11,6 +11,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/product-categories")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("product.manage")
 public class ProductCategoryAdminController {
     private final ProductCategoryService service;
 

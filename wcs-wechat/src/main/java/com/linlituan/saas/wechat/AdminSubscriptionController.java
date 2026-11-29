@@ -10,6 +10,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/subscriptions")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("wechat.manage")
 public class AdminSubscriptionController {
     private final WechatSubscriptionService service;
 

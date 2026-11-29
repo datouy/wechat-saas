@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/wechat-config")
 @PreAuthorize("hasRole('OWNER')")
+@com.linlituan.saas.common.RequirePermission("wechat.manage")
 public class WechatTenantConfigController {
     private final TenantWechatConfigService configs;
 

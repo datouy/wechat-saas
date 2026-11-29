@@ -11,6 +11,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/forms")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("marketing.manage")
 public class FormController {
     private final FormService service;
 

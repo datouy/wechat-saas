@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.security.TenantContext;
+import com.linlituan.saas.inventory.TenantQuotaService;
 import org.jsoup.Jsoup;
 import org.jsoup.safety.Safelist;
 import org.springframework.http.HttpStatus;
@@ -30,12 +31,13 @@ public class ProductService {
     private final ProductCategoryService categoryService;
     private final AuditService audit;
     private final ObjectMapper objectMapper;
+    private final TenantQuotaService quotas;
 
     public ProductService(ProductRepository products, ProductCategoryRepository categories,
                           ProductSpecRepository specs, ProductSpecValueRepository specValues,
                           ProductSkuRepository skus, InventoryAdjustmentRepository adjustments,
                           ProductCategoryService categoryService, AuditService audit,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper, TenantQuotaService quotas) {
         this.products = products;
         this.categories = categories;
         this.specs = specs;
@@ -45,10 +47,12 @@ public class ProductService {
         this.categoryService = categoryService;
         this.audit = audit;
         this.objectMapper = objectMapper;
+        this.quotas = quotas;
     }
 
     @Transactional
     public Product create(Long tenantId, ProductDtos.CreateRequest request) {
+        quotas.assertProduct(tenantId);
         validateCategory(tenantId, request.categoryId());
         Product product = new Product();
         product.setTenantId(tenantId);

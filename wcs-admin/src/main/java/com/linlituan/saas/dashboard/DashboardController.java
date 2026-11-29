@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/api/admin/dashboard")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("dashboard.view")
 public class DashboardController {
     private final OrderRepository orders;
     private final MemberRepository members;

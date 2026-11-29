@@ -15,12 +15,14 @@ public class TenantProvisioningService {
     private final TenantRepository tenants;
     private final UserAccountRepository users;
     private final PasswordEncoder passwordEncoder;
+    private final StoreRepository stores;
 
     public TenantProvisioningService(TenantRepository tenants, UserAccountRepository users,
-                                     PasswordEncoder passwordEncoder) {
+                                     PasswordEncoder passwordEncoder, StoreRepository stores) {
         this.tenants = tenants;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
+        this.stores = stores;
     }
 
     @Transactional
@@ -44,6 +46,13 @@ public class TenantProvisioningService {
         owner.setStatus("ACTIVE");
         owner.setPasswordHash(passwordEncoder.encode(request.ownerPassword()));
         users.save(owner);
+        Store store = new Store();
+        store.setTenantId(tenant.getId());
+        store.setCode("default");
+        store.setName(tenant.getName() + "默认门店");
+        store.setEnabled(true);
+        store.setIsDefault(true);
+        stores.save(store);
         return tenant;
     }
 
@@ -59,6 +68,26 @@ public class TenantProvisioningService {
         return tenants.save(tenant);
     }
 
+    @Transactional
+    public Tenant updatePlan(Long id, PlanRequest request) {
+        Tenant tenant = tenants.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND", "租户不存在"));
+        if (request == null || request.planCode() == null || request.planCode().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PLAN_INVALID", "套餐信息不完整");
+        }
+        tenant.setPlanCode(request.planCode().trim().toUpperCase());
+        tenant.setMaxMembers(positive(request.maxMembers(), tenant.getMaxMembers()));
+        tenant.setMaxProducts(positive(request.maxProducts(), tenant.getMaxProducts()));
+        tenant.setMaxStaff(positive(request.maxStaff(), tenant.getMaxStaff()));
+        tenant.setMaxStores(positive(request.maxStores(), tenant.getMaxStores()));
+        tenant.setMaxStorageMb(positive(request.maxStorageMb(), tenant.getMaxStorageMb()));
+        return tenants.save(tenant);
+    }
+
+    private int positive(Integer value, Integer fallback) {
+        return value == null ? fallback : Math.max(1, value);
+    }
+
     public record CreateTenantRequest(String code, String name, String ownerUsername,
                                       String ownerPassword, String ownerDisplayName,
                                       Instant expiresAt) {
@@ -67,11 +96,18 @@ public class TenantProvisioningService {
     public record LifecycleRequest(String status, Instant expiresAt) {
     }
 
+    public record PlanRequest(String planCode, Integer maxMembers, Integer maxProducts,
+                              Integer maxStaff, Integer maxStores, Integer maxStorageMb) {
+    }
+
     public record TenantAdminView(Long id, String code, String name, String status, Instant expiresAt,
+                                  String planCode, Integer maxMembers, Integer maxProducts,
+                                  Integer maxStaff, Integer maxStores, Integer maxStorageMb,
                                   Instant createdAt) {
         public static TenantAdminView from(Tenant tenant) {
             return new TenantAdminView(tenant.getId(), tenant.getCode(), tenant.getName(), tenant.getStatus(),
-                    tenant.getExpiresAt(), tenant.getCreatedAt());
+                    tenant.getExpiresAt(), tenant.getPlanCode(), tenant.getMaxMembers(), tenant.getMaxProducts(),
+                    tenant.getMaxStaff(), tenant.getMaxStores(), tenant.getMaxStorageMb(), tenant.getCreatedAt());
         }
     }
 }

@@ -23,6 +23,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/products")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("product.manage")
 public class ProductController {
     private final ProductService service;
     private final ProductSearchService search;

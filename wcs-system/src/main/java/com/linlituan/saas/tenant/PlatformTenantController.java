@@ -43,4 +43,10 @@ public class PlatformTenantController {
         return ApiResponse.ok(TenantProvisioningService.TenantAdminView.from(
                 service.updateLifecycle(id, request.status(), request.expiresAt())));
     }
+
+    @PatchMapping("/{id}/plan")
+    public ApiResponse<TenantProvisioningService.TenantAdminView> plan(
+            @PathVariable Long id, @RequestBody TenantProvisioningService.PlanRequest request) {
+        return ApiResponse.ok(TenantProvisioningService.TenantAdminView.from(service.updatePlan(id, request)));
+    }
 }

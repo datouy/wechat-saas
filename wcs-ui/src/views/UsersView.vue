@@ -3,10 +3,12 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import { useAuthStore } from '../store/auth'
-import type { TenantUserRole, TenantUserRow, TenantUserStatus } from '../types'
+import type { TenantUserRole, TenantUserRow, TenantUserStatus, StoreRow } from '../types'
 
 const auth = useAuthStore()
 const rows = ref<TenantUserRow[]>([])
+const stores = ref<StoreRow[]>([])
+const permissionCatalog = ref<Record<string, string>>({})
 const loading = ref(true)
 const error = ref('')
 const createDialog = ref(false)
@@ -14,11 +16,11 @@ const editDialog = ref(false)
 const passwordDialog = ref(false)
 const saving = ref(false)
 const editing = ref<TenantUserRow | null>(null)
-const createForm = reactive<{ username: string; password: string; displayName: string; role: TenantUserRole }>({
-  username: '', password: '', displayName: '', role: 'MANAGER'
+const createForm = reactive<{ username: string; password: string; displayName: string; role: TenantUserRole; storeId: number | null; permissions: string[] }>({
+  username: '', password: '', displayName: '', role: 'MANAGER', storeId: null, permissions: []
 })
-const editForm = reactive<{ displayName: string; role: TenantUserRole; status: TenantUserStatus }>({
-  displayName: '', role: 'MANAGER', status: 'ACTIVE'
+const editForm = reactive<{ displayName: string; role: TenantUserRole; status: TenantUserStatus; storeId: number | null; permissions: string[] }>({
+  displayName: '', role: 'MANAGER', status: 'ACTIVE', storeId: null, permissions: []
 })
 const passwordForm = reactive({ password: '', confirmPassword: '' })
 const roleOptions: Array<{ value: TenantUserRole; label: string; hint: string }> = [
@@ -28,18 +30,26 @@ const roleOptions: Array<{ value: TenantUserRole; label: string; hint: string }>
 ]
 
 function roleLabel(role: string) { return roleOptions.find(item => item.value === role)?.label || role }
+function permissionName(code: string) { return permissionCatalog.value[code] || code }
 function time(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
 
 async function load() {
   loading.value = true
   error.value = ''
-  try { rows.value = await api.adminUsers() }
+  try {
+    const [userRows, storeRows, permissions] = await Promise.all([
+      api.adminUsers(), api.stores(), api.permissionCatalog()
+    ])
+    rows.value = userRows
+    stores.value = storeRows
+    permissionCatalog.value = permissions
+  }
   catch (err) { error.value = err instanceof Error ? err.message : '账号加载失败' }
   finally { loading.value = false }
 }
 
 function openCreate() {
-  Object.assign(createForm, { username: '', password: '', displayName: '', role: 'MANAGER' })
+  Object.assign(createForm, { username: '', password: '', displayName: '', role: 'MANAGER', storeId: stores.value[0]?.id || null, permissions: [] })
   createDialog.value = true
 }
 
@@ -48,7 +58,8 @@ async function createUser() {
   if (!createForm.displayName.trim() || createForm.password.length < 8) { ElMessage.warning('请填写显示名称，密码至少 8 位'); return }
   saving.value = true
   try {
-    await api.createAdminUser({ ...createForm, username: createForm.username.trim(), displayName: createForm.displayName.trim() })
+    await api.createAdminUser({ ...createForm, username: createForm.username.trim(), displayName: createForm.displayName.trim(),
+      permissions: createForm.permissions.length ? createForm.permissions : undefined })
     ElMessage.success('员工账号已创建')
     createDialog.value = false
     await load()
@@ -58,7 +69,8 @@ async function createUser() {
 
 function openEdit(row: TenantUserRow) {
   editing.value = row
-  Object.assign(editForm, { displayName: row.displayName, role: row.role, status: row.status })
+  Object.assign(editForm, { displayName: row.displayName, role: row.role, status: row.status,
+    storeId: row.storeId, permissions: [...row.permissions] })
   editDialog.value = true
 }
 
@@ -108,6 +120,8 @@ onMounted(load)
       <el-table :data="rows" class="glass-table" empty-text="暂无员工账号">
         <el-table-column label="员工" min-width="220"><template #default="{ row }"><div class="user-cell"><span>{{ row.displayName.slice(0, 1) }}</span><div><strong>{{ row.displayName }}</strong><small>{{ row.username }}</small></div></div></template></el-table-column>
         <el-table-column label="角色" width="150"><template #default="{ row }"><el-tag effect="plain">{{ roleLabel(row.role) }}</el-tag></template></el-table-column>
+        <el-table-column label="数据范围" width="140"><template #default="{ row }">{{ row.role === 'OWNER' ? '全部门店' : (stores.find(store => store.id === row.storeId)?.name || '未限定') }}</template></el-table-column>
+        <el-table-column label="权限" min-width="180"><template #default="{ row }"><span class="permission-summary">{{ row.role === 'OWNER' ? '全部权限' : row.permissions.slice(0, 3).map(permissionName).join('、') + (row.permissions.length > 3 ? ` 等 ${row.permissions.length} 项` : '') }}</span></template></el-table-column>
         <el-table-column label="状态" width="110"><template #default="{ row }"><span class="status-pill">{{ row.status === 'ACTIVE' ? '启用' : '停用' }}</span></template></el-table-column>
         <el-table-column label="创建时间" min-width="170"><template #default="{ row }">{{ time(row.createdAt) }}</template></el-table-column>
         <el-table-column label="操作" width="180" align="right"><template #default="{ row }"><button type="button" class="text-link" @click="openEdit(row)">编辑</button><button type="button" class="text-link danger" @click="openPassword(row)">重置密码</button></template></el-table-column>
@@ -120,6 +134,8 @@ onMounted(load)
         <el-form-item label="登录用户名"><el-input v-model="createForm.username" maxlength="64" placeholder="例如 zhangsan" /></el-form-item>
         <el-form-item label="显示名称"><el-input v-model="createForm.displayName" maxlength="80" placeholder="例如 张三" /></el-form-item>
         <el-form-item label="角色"><el-select v-model="createForm.role" style="width: 100%"><el-option v-for="item in roleOptions" :key="item.value" :label="`${item.label} · ${item.hint}`" :value="item.value" /></el-select></el-form-item>
+        <el-form-item label="数据范围"><el-select v-model="createForm.storeId" clearable style="width: 100%" placeholder="负责人默认全部门店"><el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
+        <el-form-item label="细粒度权限"><el-select v-model="createForm.permissions" multiple collapse-tags style="width: 100%" placeholder="留空使用角色默认权限"><el-option v-for="(name, code) in permissionCatalog" :key="code" :label="name" :value="code" /></el-select></el-form-item>
         <el-form-item label="初始密码"><el-input v-model="createForm.password" type="password" show-password placeholder="至少 8 位" /></el-form-item>
       </el-form>
       <template #footer><button type="button" class="button" @click="createDialog = false">取消</button><button type="button" class="button primary" :disabled="saving" @click="createUser">创建账号</button></template>
@@ -129,6 +145,8 @@ onMounted(load)
       <el-form label-position="top">
         <el-form-item label="显示名称"><el-input v-model="editForm.displayName" maxlength="80" /></el-form-item>
         <el-form-item label="角色"><el-select v-model="editForm.role" style="width: 100%"><el-option v-for="item in roleOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></el-form-item>
+        <el-form-item label="数据范围"><el-select v-model="editForm.storeId" clearable style="width: 100%" placeholder="全部门店"><el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
+        <el-form-item label="细粒度权限"><el-select v-model="editForm.permissions" multiple collapse-tags style="width: 100%"><el-option v-for="(name, code) in permissionCatalog" :key="code" :label="name" :value="code" /></el-select></el-form-item>
         <el-form-item label="账号状态"><el-select v-model="editForm.status" style="width: 100%"><el-option label="启用" value="ACTIVE" /><el-option label="停用" value="DISABLED" /></el-select></el-form-item>
       </el-form>
       <template #footer><button type="button" class="button" @click="editDialog = false">取消</button><button type="button" class="button primary" :disabled="saving" @click="updateUser">保存</button></template>
@@ -153,4 +171,5 @@ onMounted(load)
 .user-cell small { margin-top: 2px; color: var(--muted); font-size: 9px; }
 .text-link + .text-link { margin-left: 12px; }
 .danger { color: #9f3f32; }
+.permission-summary { color: var(--muted); font-size: 10px; line-height: 1.5; }
 </style>

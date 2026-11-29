@@ -10,6 +10,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin/community")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
+@com.linlituan.saas.common.RequirePermission("community.manage")
 public class CommunityAdminController {
     private final CommunityService service;
 

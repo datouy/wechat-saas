@@ -10,6 +10,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER','FULFILLMENT')")
+@com.linlituan.saas.common.RequirePermission({"community.manage", "community.fulfill"})
 public class CommunityOperationsController {
     private final DeliveryBatchService batches;
     private final CommissionService commissions;

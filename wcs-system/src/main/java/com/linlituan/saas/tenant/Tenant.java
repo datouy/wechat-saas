@@ -36,6 +36,19 @@ public class Tenant {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    @Column(nullable = false, length = 32)
+    private String planCode = "STANDARD";
+    @Column(nullable = false)
+    private Integer maxMembers = 10_000;
+    @Column(nullable = false)
+    private Integer maxProducts = 2_000;
+    @Column(nullable = false)
+    private Integer maxStaff = 20;
+    @Column(nullable = false)
+    private Integer maxStores = 1;
+    @Column(nullable = false)
+    private Integer maxStorageMb = 2_048;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

@@ -3,6 +3,10 @@ package com.linlituan.saas.auth;
 import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.security.TenantContext;
+import com.linlituan.saas.security.PermissionService;
+import com.linlituan.saas.tenant.StoreRepository;
+import com.linlituan.saas.tenant.TenantRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -22,17 +26,27 @@ public class UserAdminService {
     private final UserAccountRepository users;
     private final PasswordEncoder passwordEncoder;
     private final AuditService audit;
+    private final StoreRepository stores;
+    private final TenantRepository tenants;
+    private final PermissionService permissions;
+    private final ObjectMapper objectMapper;
 
-    public UserAdminService(UserAccountRepository users, PasswordEncoder passwordEncoder, AuditService audit) {
+    public UserAdminService(UserAccountRepository users, PasswordEncoder passwordEncoder, AuditService audit,
+                            StoreRepository stores, TenantRepository tenants,
+                            PermissionService permissions, ObjectMapper objectMapper) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.audit = audit;
+        this.stores = stores;
+        this.tenants = tenants;
+        this.permissions = permissions;
+        this.objectMapper = objectMapper;
     }
 
     public List<UserAdminDtos.View> list(Long tenantId) {
         return users.findByTenantIdOrderByCreatedAtAsc(tenantId).stream()
                 .filter(user -> TENANT_ROLES.contains(user.getRole()))
-                .map(UserAdminDtos.View::from)
+                .map(this::view)
                 .toList();
     }
 
@@ -51,17 +65,23 @@ public class UserAdminService {
         if (users.findByTenantIdAndUsername(tenantId, username).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "USERNAME_EXISTS", "用户名已存在");
         }
+        int maxStaff = tenants.findById(tenantId).map(tenant -> tenant.getMaxStaff()).orElse(20);
+        if (users.findByTenantIdOrderByCreatedAtAsc(tenantId).size() >= maxStaff) {
+            throw new ApiException(HttpStatus.CONFLICT, "TENANT_QUOTA", "员工数量已达到当前套餐上限");
+        }
         UserAccount user = new UserAccount();
         user.setTenantId(tenantId);
         user.setUsername(username);
         user.setDisplayName(displayName);
         user.setRole(role);
         user.setStatus("ACTIVE");
+        user.setStoreId(validateStore(tenantId, request.storeId()));
+        user.setPermissionsJson(writePermissions(request.permissions()));
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         users.save(user);
         audit.record("user.create", "user", String.valueOf(user.getId()),
                 Map.of("username", username, "role", role));
-        return UserAdminDtos.View.from(user);
+        return view(user);
     }
 
     @Transactional
@@ -71,6 +91,7 @@ public class UserAdminService {
         String nextDisplayName = request.displayName() == null ? target.getDisplayName() : trim(request.displayName());
         String nextRole = request.role() == null ? target.getRole() : normalizeRole(request.role());
         String nextStatus = request.status() == null ? target.getStatus() : normalizeStatus(request.status());
+        Long nextStoreId = request.storeId() == null ? target.getStoreId() : validateStore(tenantId, request.storeId());
         if (nextDisplayName.isBlank() || nextDisplayName.length() > 80) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "DISPLAY_NAME", "显示名称需为 1-80 个字符");
         }
@@ -86,10 +107,12 @@ public class UserAdminService {
         target.setDisplayName(nextDisplayName);
         target.setRole(nextRole);
         target.setStatus(nextStatus);
+        target.setStoreId(nextStoreId);
+        if (request.permissions() != null) target.setPermissionsJson(writePermissions(request.permissions()));
         users.save(target);
         audit.record("user.update", "user", String.valueOf(id),
                 Map.of("role", nextRole, "status", nextStatus));
-        return UserAdminDtos.View.from(target);
+        return view(target);
     }
 
     @Transactional
@@ -131,5 +154,28 @@ public class UserAdminService {
 
     private String trim(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private Long validateStore(Long tenantId, Long storeId) {
+        if (storeId == null) return null;
+        return stores.findByIdAndTenantId(storeId, tenantId)
+                .filter(store -> Boolean.TRUE.equals(store.getEnabled()))
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "STORE_NOT_FOUND", "门店不存在或已停用"))
+                .getId();
+    }
+
+    private String writePermissions(List<String> values) {
+        if (values == null) return null;
+        List<String> normalized = values.stream().filter(permissions.catalog()::containsKey)
+                .distinct().toList();
+        try {
+            return objectMapper.writeValueAsString(normalized);
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PERMISSION_INVALID", "权限配置无效");
+        }
+    }
+
+    private UserAdminDtos.View view(UserAccount user) {
+        return UserAdminDtos.View.from(user, permissions.permissions(user).stream().sorted().toList());
     }
 }

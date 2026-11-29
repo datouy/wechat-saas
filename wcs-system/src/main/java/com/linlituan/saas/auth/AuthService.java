@@ -3,6 +3,7 @@ package com.linlituan.saas.auth;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.security.JwtService;
 import com.linlituan.saas.security.TenantContext;
+import com.linlituan.saas.security.PermissionService;
 import com.linlituan.saas.tenant.Tenant;
 import com.linlituan.saas.tenant.TenantRepository;
 import com.linlituan.saas.tenant.TenantService;
@@ -17,14 +18,17 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final TenantService tenantService;
+    private final PermissionService permissions;
 
     public AuthService(TenantRepository tenants, UserAccountRepository users,
-                       PasswordEncoder passwordEncoder, JwtService jwtService, TenantService tenantService) {
+                       PasswordEncoder passwordEncoder, JwtService jwtService, TenantService tenantService,
+                       PermissionService permissions) {
         this.tenants = tenants;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.tenantService = tenantService;
+        this.permissions = permissions;
     }
 
     public AuthDtos.LoginResponse login(AuthDtos.LoginRequest request) {
@@ -42,7 +46,7 @@ public class AuthService {
         String token = jwtService.issue(user.getId(), user.getTenantId(), user.getUsername(), user.getRole());
         return new AuthDtos.LoginResponse(
                 token,
-                new AuthDtos.UserView(user.getId(), user.getUsername(), user.getDisplayName(), user.getRole()),
+                toView(user),
                 new AuthDtos.TenantView(tenant.getId(), tenant.getCode(), tenant.getName(), tenant.getStatus())
         );
     }
@@ -69,7 +73,12 @@ public class AuthService {
         TenantContext.Context context = TenantContext.require();
         UserAccount user = users.findByIdAndTenantId(context.userId(), context.tenantId())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "ACCOUNT_UNAVAILABLE", "账号不存在"));
-        return new AuthDtos.UserView(user.getId(), user.getUsername(), user.getDisplayName(), user.getRole());
+        return toView(user);
+    }
+
+    private AuthDtos.UserView toView(UserAccount user) {
+        return new AuthDtos.UserView(user.getId(), user.getUsername(), user.getDisplayName(), user.getRole(),
+                user.getStoreId(), permissions.permissions(user).stream().sorted().toList());
     }
 }
 

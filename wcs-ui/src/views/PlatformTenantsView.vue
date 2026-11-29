@@ -11,9 +11,12 @@ const keyword = ref('')
 const statusFilter = ref<'ALL' | PlatformTenantStatus>('ALL')
 const createDialog = ref(false)
 const lifecycleDialog = ref(false)
+const planDialog = ref(false)
 const creating = ref(false)
 const savingLifecycle = ref(false)
 const editing = ref<PlatformTenantRow | null>(null)
+const planForm = reactive({ planCode: 'STANDARD', maxMembers: 10000, maxProducts: 2000,
+  maxStaff: 20, maxStores: 1, maxStorageMb: 2048 })
 
 const createForm = reactive({
   code: '',
@@ -165,6 +168,28 @@ async function saveLifecycle() {
   }
 }
 
+function openPlan(row: PlatformTenantRow) {
+  editing.value = row
+  Object.assign(planForm, {
+    planCode: row.planCode || 'STANDARD', maxMembers: row.maxMembers || 10000,
+    maxProducts: row.maxProducts || 2000, maxStaff: row.maxStaff || 20,
+    maxStores: row.maxStores || 1, maxStorageMb: row.maxStorageMb || 2048
+  })
+  planDialog.value = true
+}
+
+async function savePlan() {
+  if (!editing.value) return
+  try {
+    await api.updatePlatformTenantPlan(editing.value.id, { ...planForm })
+    ElMessage.success('租户套餐配额已更新')
+    planDialog.value = false
+    await load()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '套餐更新失败')
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -220,11 +245,14 @@ onMounted(load)
         <el-table-column label="服务到期" min-width="185">
           <template #default="{ row }"><span class="expiry" :class="expiryTone(row)">{{ time(row.expiresAt) }}</span></template>
         </el-table-column>
+        <el-table-column label="套餐" width="150">
+          <template #default="{ row }"><span class="plan-chip">{{ row.planCode }}</span><small class="quota-hint">{{ row.maxMembers }} 会员 · {{ row.maxStores }} 门店</small></template>
+        </el-table-column>
         <el-table-column label="创建时间" min-width="175">
           <template #default="{ row }">{{ time(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="130" align="right">
-          <template #default="{ row }"><button type="button" class="text-link" @click="openLifecycle(row)">生命周期</button></template>
+        <el-table-column label="操作" width="220" align="right">
+          <template #default="{ row }"><button type="button" class="text-link" @click="openPlan(row)">套餐配额</button><button type="button" class="text-link" @click="openLifecycle(row)">生命周期</button></template>
         </el-table-column>
       </el-table>
     </section>
@@ -280,6 +308,19 @@ onMounted(load)
         <button type="button" class="button primary" :disabled="savingLifecycle" @click="saveLifecycle">{{ savingLifecycle ? '正在保存…' : '保存状态' }}</button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="planDialog" title="租户套餐与配额" width="620px" :close-on-click-modal="false">
+      <div class="dialog-intro">{{ editing?.name }} · {{ editing?.code }}</div>
+      <el-form label-position="top" class="form-grid">
+        <el-form-item label="套餐代码"><el-input v-model="planForm.planCode" /></el-form-item>
+        <el-form-item label="会员上限"><el-input-number v-model="planForm.maxMembers" :min="1" /></el-form-item>
+        <el-form-item label="商品上限"><el-input-number v-model="planForm.maxProducts" :min="1" /></el-form-item>
+        <el-form-item label="员工上限"><el-input-number v-model="planForm.maxStaff" :min="1" /></el-form-item>
+        <el-form-item label="门店上限"><el-input-number v-model="planForm.maxStores" :min="1" /></el-form-item>
+        <el-form-item label="素材空间 MB"><el-input-number v-model="planForm.maxStorageMb" :min="1" /></el-form-item>
+      </el-form>
+      <template #footer><button class="button" type="button" @click="planDialog = false">取消</button><button class="button primary" type="button" @click="savePlan">保存配额</button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -310,6 +351,8 @@ onMounted(load)
 .expiry.expired { color: #9f3f32; }
 .expiry.soon { color: #8a641f; }
 .expiry.permanent { color: var(--muted); }
+.plan-chip { display: inline-flex; padding: 5px 9px; border-radius: 999px; background: rgba(196,91,60,.1); color: var(--accent-deep); font-size: 9px; font-weight: 700; }
+.quota-hint { margin-top: 4px; display: block; color: var(--muted); font-size: 9px; }
 .dialog-intro { margin: -8px 0 18px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.42); color: var(--muted); font-size: 11px; line-height: 1.7; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .lifecycle-target { margin-bottom: 18px; padding: 16px; display: flex; align-items: center; gap: 12px; border: 1px solid var(--stroke-soft); border-radius: 16px; background: rgba(255,255,255,.36); }

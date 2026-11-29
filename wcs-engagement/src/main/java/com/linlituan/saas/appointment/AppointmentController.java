@@ -11,6 +11,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/admin")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER','FULFILLMENT')")
+@com.linlituan.saas.common.RequirePermission({"marketing.manage", "order.fulfill"})
 public class AppointmentController {
     private final AppointmentService service;
 

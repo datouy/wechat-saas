@@ -5,6 +5,7 @@ import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.security.JwtService;
 import com.linlituan.saas.tenant.Tenant;
 import com.linlituan.saas.tenant.TenantService;
+import com.linlituan.saas.inventory.TenantQuotaService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,13 +15,16 @@ public class WechatAuthService {
     private final MemberRepository members;
     private final JwtService jwtService;
     private final TenantService tenantService;
+    private final TenantQuotaService quotas;
 
     public WechatAuthService(WechatGateway gateway, MemberRepository members,
-                             JwtService jwtService, TenantService tenantService) {
+                             JwtService jwtService, TenantService tenantService,
+                             TenantQuotaService quotas) {
         this.gateway = gateway;
         this.members = members;
         this.jwtService = jwtService;
         this.tenantService = tenantService;
+        this.quotas = quotas;
     }
 
     @Transactional
@@ -28,6 +32,7 @@ public class WechatAuthService {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         WechatGateway.CodeSession session = gateway.code2Session(tenant.getId(), code);
         Member member = members.findByTenantIdAndOpenid(tenant.getId(), session.openid()).orElseGet(() -> {
+            quotas.assertMember(tenant.getId());
             Member created = new Member();
             created.setTenantId(tenant.getId());
             created.setOpenid(session.openid());
