@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -28,11 +30,13 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.zip.GZIPInputStream;
 
 @Service
 public class WechatPaymentApi {
@@ -104,6 +108,38 @@ public class WechatPaymentApi {
         JsonNode response = send(config, "GET", path, null);
         return new RefundResponse(response.path("status").asText("PROCESSING"),
                 response.path("refund_id").asText());
+    }
+
+    public String downloadTradeBill(Long tenantId, LocalDate date) {
+        TenantWechatConfigService.RuntimeConfig config = configs.runtime(tenantId);
+        String path = "/v3/bill/tradebill?bill_date=" + date + "&bill_type=ALL";
+        JsonNode envelope = send(config, "GET", path, null);
+        String downloadUrl = envelope.path("download_url").asText("");
+        if (downloadUrl.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_BILL", "微信支付未返回账单下载地址");
+        }
+        try {
+            HttpResponse<byte[]> response = httpClient.send(
+                    HttpRequest.newBuilder(URI.create(downloadUrl)).GET().timeout(Duration.ofSeconds(30)).build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_BILL", "微信支付账单下载失败");
+            }
+            byte[] bytes = response.body();
+            boolean gzip = bytes.length > 2 && (bytes[0] & 0xff) == 0x1f && (bytes[1] & 0xff) == 0x8b;
+            if (gzip) {
+                try (GZIPInputStream gzipInput = new GZIPInputStream(new ByteArrayInputStream(bytes));
+                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                    gzipInput.transferTo(output);
+                    bytes = output.toByteArray();
+                }
+            }
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_BILL", "微信支付账单下载失败");
+        }
     }
 
     public JsonNode verifyNotify(HttpHeaders headers, String rawBody) {
