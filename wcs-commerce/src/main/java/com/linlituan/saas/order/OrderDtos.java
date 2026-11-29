@@ -12,20 +12,24 @@ public final class OrderDtos {
     public record DeliverRequest(String company, String trackingNo) {
     }
 
+    public record BulkDeliverItem(Long orderId, String company, String trackingNo) {
+    }
+
     public record RefundRequest(@Positive(message = "退款金额必须大于 0") Long amountCent, String reason) {
     }
 
     public record OrderView(Long id, String orderNo, String status, String paymentMode,
-                            Long goodsAmountCent, Long payAmountCent, Long refundedAmountCent,
+                            Long goodsAmountCent, Long shippingFeeCent, Long payAmountCent, Long refundedAmountCent,
                             Long refundProcessingAmountCent,
                             String memberName, String logisticsCompany, String logisticsNo,
                             Instant createdAt, Instant deliveredAt, Instant completedAt,
-                            Long couponAmountCent, String deliveryType, Long pickupPointId,
+                            Long couponAmountCent, Long marketingDiscountCent, Long memberDiscountCent,
+                            String memberLevelName, String deliveryType, Long pickupPointId,
                             String pickupPointName, String pickupAddress, String receiverName,
-                            String receiverPhone, String deliveryAddress) {
+                            String receiverPhone, String deliveryAddress, String pickupCode) {
     }
 
-    public record ItemView(Long productId, String productName, Long skuId, String skuName, Long unitPriceCent,
+    public record ItemView(Long id, Long productId, String productName, Long skuId, String skuName, Long unitPriceCent,
                            Integer quantity, Long subtotalCent) {
     }
 

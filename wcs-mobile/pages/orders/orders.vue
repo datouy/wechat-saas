@@ -6,6 +6,10 @@ const orders = ref([])
 const loading = ref(true)
 const error = ref('')
 const payingOrderId = ref(0)
+const logisticsOrder = ref(null)
+const logisticsTracks = ref([])
+const pickup = ref(null)
+const overlayLoading = ref(false)
 
 function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
@@ -42,6 +46,46 @@ async function pay(order) {
   } finally {
     payingOrderId.value = 0
   }
+}
+
+async function showLogistics(order) {
+  logisticsOrder.value = order
+  pickup.value = null
+  overlayLoading.value = true
+  try {
+    logisticsTracks.value = await api.logistics(order.id)
+  } catch (err) {
+    uni.showToast({ title: err.message || '物流加载失败', icon: 'none' })
+  } finally {
+    overlayLoading.value = false
+  }
+}
+
+async function showPickup(order) {
+  pickup.value = { image: '', code: '', order }
+  logisticsOrder.value = null
+  overlayLoading.value = true
+  try {
+    pickup.value = { ...(await api.pickupQr(order.id)), order }
+  } catch (err) {
+    uni.showToast({ title: err.message || '自提码加载失败', icon: 'none' })
+  } finally {
+    overlayLoading.value = false
+  }
+}
+
+function closeOverlay() {
+  logisticsOrder.value = null
+  pickup.value = null
+  logisticsTracks.value = []
+}
+
+function openReview(order) {
+  uni.navigateTo({ url: `/pages/reviews/reviews?orderId=${order.id}` })
+}
+
+function openInvoice(order) {
+  uni.navigateTo({ url: `/pages/invoices/invoices?orderId=${order.id}` })
 }
 
 function requestWechatPayment(payment) {
@@ -92,8 +136,31 @@ onMounted(load)
       <view v-for="order in orders" :key="order.id" class="item glass">
         <view class="item-top"><text class="order-no">{{ order.orderNo }}</text><text class="pill">{{ order.status }}</text></view>
         <view class="item-mid"><text class="amount">{{ money(order.payAmountCent) }}</text><text class="muted">{{ order.pickupPointName || order.deliveryType }}</text></view>
-        <view v-if="order.couponAmountCent" class="muted">优惠 {{ money(order.couponAmountCent) }}</view>
-        <view class="item-bottom"><text>{{ time(order.createdAt) }}</text><view class="order-actions"><text>{{ order.paymentMode === 'WECHAT_MOCK' ? 'Mock 支付' : '微信支付' }}</text><button v-if="order.status === 'PENDING'" class="pay-button" :disabled="payingOrderId === order.id" @click.stop="pay(order)">{{ payingOrderId === order.id ? '处理中…' : '去支付' }}</button></view></view>
+        <view class="discount-line"><text v-if="order.couponAmountCent">券 {{ money(order.couponAmountCent) }}</text><text v-if="order.marketingDiscountCent">活动 {{ money(order.marketingDiscountCent) }}</text><text v-if="order.memberDiscountCent">{{ order.memberLevelName || '会员' }}优惠 {{ money(order.memberDiscountCent) }}</text></view>
+        <view class="item-bottom"><text>{{ time(order.createdAt) }}</text><text>{{ order.paymentMode === 'WECHAT_MOCK' ? 'Mock 支付' : '微信支付' }}</text></view>
+        <view class="order-actions">
+          <button v-if="order.status === 'PENDING'" class="pay-button" :disabled="payingOrderId === order.id" @click.stop="pay(order)">{{ payingOrderId === order.id ? '处理中…' : '去支付' }}</button>
+          <button v-if="order.deliveryType === 'PICKUP' && ['PAID','DELIVERING'].includes(order.status)" class="mini-action" @click.stop="showPickup(order)">自提码</button>
+          <button v-if="order.logisticsNo || order.logisticsCompany" class="mini-action" @click.stop="showLogistics(order)">物流</button>
+          <button v-if="order.status === 'COMPLETED'" class="mini-action" @click.stop="openReview(order)">评价</button>
+          <button v-if="['PAID','DELIVERING','COMPLETED'].includes(order.status)" class="mini-action" @click.stop="openInvoice(order)">发票</button>
+        </view>
+      </view>
+    </view>
+    <view v-if="logisticsOrder || pickup" class="overlay" @click.self="closeOverlay">
+      <view class="overlay-card glass">
+        <view class="overlay-head"><view><view class="eyebrow">{{ pickup ? 'PICKUP PASS' : 'LOGISTICS' }}</view><view class="overlay-title">{{ pickup ? '自提核销码' : '物流轨迹' }}</view></view><text class="close" @click="closeOverlay">×</text></view>
+        <view v-if="overlayLoading" class="muted">加载中…</view>
+        <template v-else-if="pickup">
+          <image v-if="pickup.image" :src="pickup.image" mode="widthFix" class="qr-image" />
+          <view class="pickup-code">{{ pickup.code }}</view>
+          <view class="muted">{{ pickup.order.pickupPointName }} · {{ pickup.order.pickupAddress }}</view>
+          <view class="muted">请向自提点出示二维码或核销码。</view>
+        </template>
+        <view v-else-if="logisticsOrder" class="track-list">
+          <view v-for="track in logisticsTracks" :key="track.id" class="track-row"><view class="track-dot"></view><view><view>{{ track.description }}</view><text>{{ time(track.nodeTime) }} · {{ track.status || 'UPDATE' }}</text></view></view>
+          <view v-if="logisticsTracks.length === 0" class="muted">暂无物流节点</view>
+        </view>
       </view>
     </view>
   </view>
@@ -111,5 +178,19 @@ onMounted(load)
 .error-line { border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; }
 .order-actions { display: flex; align-items: center; gap: 14rpx; }
 .pay-button { min-height: 56rpx; padding: 0 20rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 20rpx; }
+.discount-line { display: flex; flex-wrap: wrap; gap: 12rpx; color: #a7462e; font-size: 19rpx; }
+.order-actions { flex-wrap: wrap; justify-content: flex-end; }
+.mini-action { min-height: 52rpx; padding: 0 18rpx; border-radius: 999rpx; background: rgba(255,255,255,.54); color: #a7462e; font-size: 19rpx; }
+.overlay { position: fixed; inset: 0; z-index: 80; padding: 40rpx; display: grid; place-items: center; background: rgba(35,24,19,.42); }
+.overlay-card { width: 100%; max-height: 78vh; overflow: auto; padding: 28rpx; }
+.overlay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18rpx; }
+.overlay-title { font-family: Georgia, "Songti SC", serif; font-size: 38rpx; }
+.close { font-size: 42rpx; color: #7d685e; }
+.qr-image { width: 80%; margin: 24rpx auto; display: block; border-radius: 20rpx; background: #fff; }
+.pickup-code { margin: 20rpx 0; text-align: center; font-size: 38rpx; font-weight: 700; letter-spacing: 4rpx; }
+.track-list { margin-top: 22rpx; display: grid; gap: 18rpx; }
+.track-row { display: flex; gap: 14rpx; }
+.track-dot { width: 12rpx; height: 12rpx; margin-top: 8rpx; border-radius: 50%; background: #c45b3c; }
+.track-row text { margin-top: 5rpx; display: block; color: #7d685e; font-size: 19rpx; }
 </style>
 

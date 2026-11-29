@@ -14,19 +14,29 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findByTenantIdOrderByCreatedAtDesc(Long tenantId, Pageable pageable);
     Page<Order> findByTenantIdAndStatusOrderByCreatedAtDesc(Long tenantId, String status, Pageable pageable);
+    Page<Order> findByTenantIdAndStoreIdOrderByCreatedAtDesc(Long tenantId, Long storeId, Pageable pageable);
+    Page<Order> findByTenantIdAndStoreIdAndStatusOrderByCreatedAtDesc(
+            Long tenantId, Long storeId, String status, Pageable pageable);
     long countByTenantIdAndCreatedAtAfter(Long tenantId, Instant after);
     long countByTenantIdAndStatus(Long tenantId, String status);
+    long countByTenantIdAndPaidAtAfter(Long tenantId, Instant after);
+    long countByTenantIdAndMemberIdAndMarketingActivityId(Long tenantId, Long memberId, Long marketingActivityId);
+    long countByTenantIdAndMemberIdAndMarketingActivityIdAndStatusNotIn(
+            Long tenantId, Long memberId, Long marketingActivityId, java.util.Collection<String> statuses);
     Optional<Order> findByIdAndTenantId(Long id, Long tenantId);
     Optional<Order> findByTenantIdAndIdempotencyKey(Long tenantId, String idempotencyKey);
     java.util.List<Order> findByTenantIdAndMemberIdOrderByCreatedAtDesc(Long tenantId, Long memberId);
+    java.util.List<Order> findByTenantIdAndPaidAtBetween(Long tenantId, Instant from, Instant to);
     Optional<Order> findByOrderNo(String orderNo);
+    Optional<Order> findByTenantIdAndPickupCode(Long tenantId, String pickupCode);
     java.util.List<Order> findTop100ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(String status, Instant createdAt);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id and o.tenantId = :tenantId")
     Optional<Order> findByIdAndTenantIdForUpdate(@Param("id") Long id, @Param("tenantId") Long tenantId);
 
-    @Query("select coalesce(sum(o.payAmountCent), 0) from Order o where o.tenantId = :tenantId and o.createdAt >= :after and o.status <> 'CANCELLED'")
+    @Query("select coalesce(sum(o.payAmountCent), 0) from Order o where o.tenantId = :tenantId "
+            + "and o.paidAt >= :after and o.status in ('PAID','DELIVERING','COMPLETED','REFUNDED')")
     long sumPaidSince(@Param("tenantId") Long tenantId, @Param("after") Instant after);
 }
 

@@ -6,6 +6,7 @@ import com.linlituan.saas.order.Order;
 import com.linlituan.saas.order.OrderRepository;
 import com.linlituan.saas.order.OrderService;
 import com.linlituan.saas.security.TenantContext;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,13 +21,15 @@ public class AfterSaleService {
     private final OrderRepository orders;
     private final OrderService orderService;
     private final AuditService audit;
+    private final long slaHours;
 
     public AfterSaleService(AfterSaleRepository afterSales, OrderRepository orders,
-                            OrderService orderService, AuditService audit) {
+                            OrderService orderService, AuditService audit, Environment environment) {
         this.afterSales = afterSales;
         this.orders = orders;
         this.orderService = orderService;
         this.audit = audit;
+        this.slaHours = Math.max(1, environment.getProperty("app.after-sale.sla-hours", Long.class, 48L));
     }
 
     public List<AfterSaleDtos.View> mine(Long tenantId, Long memberId) {
@@ -45,24 +48,31 @@ public class AfterSaleService {
         if (!java.util.Set.of("PAID", "DELIVERING", "COMPLETED").contains(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "当前订单状态不支持售后");
         }
+        String type = normalizeType(request.type());
         if (afterSales.existsByTenantIdAndOrderIdAndStatusIn(tenantId, order.getId(),
-                List.of("PENDING", "APPROVED"))) {
+                List.of("PENDING", "APPROVED", "WAIT_RETURN", "RETURNING", "WAIT_EXCHANGE"))) {
             throw new ApiException(HttpStatus.CONFLICT, "AFTER_SALE_EXISTS", "该订单已有处理中或已通过的售后");
         }
-        long refundable = order.getPayAmountCent() - (order.getRefundedAmountCent() == null ? 0 : order.getRefundedAmountCent());
-        if (refundable <= 0) throw new ApiException(HttpStatus.CONFLICT, "REFUND_EXHAUSTED", "订单已无退款额度");
-        long desired = request.desiredAmountCent() == null ? refundable : request.desiredAmountCent();
-        if (desired <= 0 || desired > refundable) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "AFTER_SALE_AMOUNT", "售后金额无效");
+        long desired = 0L;
+        if ("REFUND".equals(type) || "RETURN_REFUND".equals(type)) {
+            long refunded = order.getRefundedAmountCent() == null ? 0 : order.getRefundedAmountCent();
+            long processing = order.getRefundProcessingAmountCent() == null ? 0 : order.getRefundProcessingAmountCent();
+            long refundable = order.getPayAmountCent() - refunded - processing;
+            if (refundable <= 0) throw new ApiException(HttpStatus.CONFLICT, "REFUND_EXHAUSTED", "订单已无退款额度");
+            desired = request.desiredAmountCent() == null ? refundable : request.desiredAmountCent();
+            if (desired <= 0 || desired > refundable) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "AFTER_SALE_AMOUNT", "售后金额无效");
+            }
         }
         AfterSale item = new AfterSale();
         item.setTenantId(tenantId);
         item.setOrderId(order.getId());
         item.setMemberId(memberId);
-        item.setType(normalizeType(request.type()));
+        item.setType(type);
         item.setReason(trim(request.reason(), 300));
         item.setDesiredAmountCent(desired);
         item.setStatus("PENDING");
+        item.setSlaDeadline(Instant.now().plus(slaHours, java.time.temporal.ChronoUnit.HOURS));
         afterSales.save(item);
         audit.record("after-sale.create", "after-sale", String.valueOf(item.getId()),
                 Map.of("orderNo", order.getOrderNo(), "amountCent", desired));
@@ -95,9 +105,15 @@ public class AfterSaleService {
             throw new ApiException(HttpStatus.CONFLICT, "AFTER_SALE_STATE", "当前售后已处理");
         }
         if (request.approved()) {
-            orderService.refund(tenantId, item.getOrderId(), item.getDesiredAmountCent(), item.getReason(),
-                    "aftersale-" + item.getId());
-            item.setStatus("APPROVED");
+            if ("RETURN_REFUND".equals(item.getType()) || "EXCHANGE".equals(item.getType())) {
+                item.setStatus("WAIT_RETURN");
+            } else if ("COMPLAINT".equals(item.getType())) {
+                item.setStatus("APPROVED");
+            } else {
+                orderService.refund(tenantId, item.getOrderId(), item.getDesiredAmountCent(), item.getReason(),
+                        "aftersale-" + item.getId());
+                item.setStatus("APPROVED");
+            }
         } else {
             item.setStatus("REJECTED");
         }
@@ -110,9 +126,61 @@ public class AfterSaleService {
         return AfterSaleDtos.View.from(item);
     }
 
+    @Transactional
+    public AfterSaleDtos.View submitReturn(Long tenantId, Long memberId, Long id,
+                                           AfterSaleDtos.ReturnShipmentRequest request) {
+        AfterSale item = afterSales.findByIdAndTenantIdAndMemberId(id, tenantId, memberId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "售后记录不存在"));
+        if (!"WAIT_RETURN".equals(item.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "AFTER_SALE_STATE", "当前状态不能填写退货物流");
+        }
+        item.setReturnCompany(request.company().trim());
+        item.setReturnTrackingNo(request.trackingNo().trim());
+        item.setReturnedAt(Instant.now());
+        item.setStatus("RETURNING");
+        return AfterSaleDtos.View.from(afterSales.save(item));
+    }
+
+    @Transactional
+    public AfterSaleDtos.View receiveReturn(Long tenantId, Long id, String note) {
+        AfterSale item = afterSales.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "售后记录不存在"));
+        if (!"RETURNING".equals(item.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "AFTER_SALE_STATE", "当前状态不能确认收货");
+        }
+        item.setReceivedAt(Instant.now());
+        item.setReceivedBy(TenantContext.require().userId());
+        item.setHandleNote(trim(note, 500));
+        if ("EXCHANGE".equals(item.getType())) {
+            item.setStatus("WAIT_EXCHANGE");
+        } else {
+            orderService.refund(tenantId, item.getOrderId(), item.getDesiredAmountCent(), item.getReason(),
+                    "aftersale-return-" + item.getId());
+            item.setStatus("RECEIVED");
+        }
+        return AfterSaleDtos.View.from(afterSales.save(item));
+    }
+
+    @Transactional
+    public AfterSaleDtos.View shipExchange(Long tenantId, Long id, AfterSaleDtos.ShipExchangeRequest request) {
+        AfterSale item = afterSales.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "售后记录不存在"));
+        if (!"EXCHANGE".equals(item.getType()) || !"WAIT_EXCHANGE".equals(item.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "AFTER_SALE_STATE", "当前售后不能寄出换货商品");
+        }
+        item.setExchangeCompany(request.company().trim());
+        item.setExchangeTrackingNo(request.trackingNo().trim());
+        item.setExchangeShippedAt(Instant.now());
+        item.setStatus("EXCHANGED");
+        item.setExchangedAt(Instant.now());
+        audit.record("after-sale.exchange-ship", "after-sale", String.valueOf(id),
+                Map.of("company", item.getExchangeCompany(), "trackingNo", item.getExchangeTrackingNo()));
+        return AfterSaleDtos.View.from(afterSales.save(item));
+    }
+
     private String normalizeType(String value) {
         String type = value == null || value.isBlank() ? "REFUND" : value.toUpperCase();
-        if (!java.util.Set.of("REFUND", "RETURN_REFUND", "COMPLAINT").contains(type)) {
+        if (!java.util.Set.of("REFUND", "RETURN_REFUND", "EXCHANGE", "COMPLAINT").contains(type)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "AFTER_SALE_TYPE", "售后类型无效");
         }
         return type;

@@ -8,12 +8,22 @@ import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.member.PointsLedgerEntry;
 import com.linlituan.saas.member.PointsLedgerRepository;
+import com.linlituan.saas.membership.MemberLevelService;
 import com.linlituan.saas.product.Product;
 import com.linlituan.saas.product.ProductRepository;
 import com.linlituan.saas.product.ProductSku;
 import com.linlituan.saas.product.ProductSkuRepository;
 import com.linlituan.saas.product.ProductBehaviorService;
 import com.linlituan.saas.security.TenantContext;
+import com.linlituan.saas.shipping.ShippingDtos;
+import com.linlituan.saas.shipping.ShippingService;
+import com.linlituan.saas.shipping.LogisticsService;
+import com.linlituan.saas.promotion.PromotionService;
+import com.linlituan.saas.tenant.Store;
+import com.linlituan.saas.tenant.StoreRepository;
+import com.linlituan.saas.inventory.Warehouse;
+import com.linlituan.saas.inventory.WarehouseRepository;
+import com.linlituan.saas.risk.RiskControlService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +52,13 @@ public class OrderService {
     private final GroupBuyPricingPort groupBuys;
     private final PaymentModePort paymentModes;
     private final RefundGatewayPort refundGateway;
+    private final ShippingService shipping;
+    private final LogisticsService logistics;
+    private final PromotionService promotions;
+    private final MemberLevelService memberLevels;
+    private final StoreRepository stores;
+    private final WarehouseRepository warehouses;
+    private final RiskControlService risk;
     private final List<OrderLifecycleListener> listeners;
 
     public OrderService(OrderRepository orders, OrderItemRepository items, OrderRefundRepository refunds,
@@ -50,7 +67,13 @@ public class OrderService {
                         MemberRepository members, PointsLedgerRepository pointsLedger,
                         AuditService audit, CouponService coupons, FulfillmentPort fulfillment,
                         GroupBuyPricingPort groupBuys, PaymentModePort paymentModes,
-                        RefundGatewayPort refundGateway, List<OrderLifecycleListener> listeners) {
+                        RefundGatewayPort refundGateway, ShippingService shipping,
+                        LogisticsService logistics,
+                        PromotionService promotions,
+                        MemberLevelService memberLevels,
+                        StoreRepository stores, WarehouseRepository warehouses,
+                        RiskControlService risk,
+                        List<OrderLifecycleListener> listeners) {
         this.orders = orders;
         this.items = items;
         this.refunds = refunds;
@@ -65,12 +88,30 @@ public class OrderService {
         this.groupBuys = groupBuys;
         this.paymentModes = paymentModes;
         this.refundGateway = refundGateway;
+        this.shipping = shipping;
+        this.logistics = logistics;
+        this.promotions = promotions;
+        this.memberLevels = memberLevels;
+        this.stores = stores;
+        this.warehouses = warehouses;
+        this.risk = risk;
         this.listeners = listeners;
     }
 
     @Transactional
     public Order createForMember(Long tenantId, Long memberId, MemberOrderDtos.CreateRequest request,
                                  String idempotencyKey) {
+        return createForMemberInternal(tenantId, memberId, request, idempotencyKey, false);
+    }
+
+    @Transactional
+    public Order createForMember(Long tenantId, Long memberId, MemberOrderDtos.CreateRequest request,
+                                 String idempotencyKey, boolean allowSeckill) {
+        return createForMemberInternal(tenantId, memberId, request, idempotencyKey, allowSeckill);
+    }
+
+    private Order createForMemberInternal(Long tenantId, Long memberId, MemberOrderDtos.CreateRequest request,
+                                          String idempotencyKey, boolean allowSeckill) {
         if (request == null || request.items() == null || request.items().isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "订单商品不能为空");
         }
@@ -94,6 +135,9 @@ public class OrderService {
         GroupBuyPricingPort.Quote groupQuote = request.groupBuyId() == null ? null
                 : groupBuys.quote(tenantId, request.groupBuyId(), request.groupBuySessionId(), memberId,
                         request.items().get(0).productId(), request.items().get(0).skuId());
+        PromotionService.PromotionQuote promotionQuote = groupQuote == null && request.items().size() == 1
+                ? promotions.quote(tenantId, memberId, request.items().get(0).productId(),
+                        request.items().get(0).skuId(), allowSeckill) : null;
 
         List<OrderItem> lines = new ArrayList<>();
         long goodsAmount = 0;
@@ -108,7 +152,9 @@ public class OrderService {
             if (sku.getStock() < quantity) {
                 throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "规格库存不足: " + product.getName());
             }
-            long unitPrice = groupQuote == null ? sku.getPriceCent() : groupQuote.priceCent();
+            long normalPrice = sku.getPriceCent();
+            long unitPrice = groupQuote != null ? groupQuote.priceCent()
+                    : (promotionQuote != null ? promotionQuote.priceCent() : normalPrice);
             sku.setStock(sku.getStock() - quantity);
             skus.save(sku);
             product.setStock(Math.max(0, product.getStock() - quantity));
@@ -129,7 +175,15 @@ public class OrderService {
         Coupon coupon = request.couponId() == null ? null
                 : coupons.validateForCheckout(tenantId, request.couponId(), memberId, goodsAmount);
         long couponAmount = coupon == null ? 0 : Math.min(goodsAmount, coupon.getAmountCent());
-        long payAmount = goodsAmount - couponAmount;
+        PromotionService.FullReductionResult reduction = promotions.bestReduction(tenantId, goodsAmount);
+        long reductionAmount = reduction == null ? 0 : Math.min(goodsAmount - couponAmount, reduction.discountCent());
+        ShippingDtos.Quote shippingQuote = shipping.quote(tenantId, fulfillmentInfo, goodsAmount);
+        long discountedGoods = goodsAmount - couponAmount - reductionAmount;
+        MemberLevelService.CheckoutBenefits memberBenefits = memberLevels.checkoutBenefits(tenantId, memberId);
+        long memberPrice = memberBenefits.discounted(discountedGoods);
+        long memberDiscount = discountedGoods - memberPrice;
+        long shippingFee = memberBenefits.freeShipping() ? 0L : shippingQuote.feeCent();
+        long payAmount = memberPrice + shippingFee;
 
         Order order = new Order();
         order.setTenantId(tenantId);
@@ -139,11 +193,32 @@ public class OrderService {
         order.setStatus("PENDING");
         order.setPaymentMode(paymentModes.mode(tenantId));
         order.setGoodsAmountCent(goodsAmount);
+        order.setShippingFeeCent(shippingFee);
+        order.setShippingTemplateId(shippingQuote.templateId());
         order.setCouponId(request.couponId());
         order.setCouponAmountCent(couponAmount);
         order.setPayAmountCent(payAmount);
         order.setGroupBuyId(request.groupBuyId());
         order.setGroupBuySessionId(request.groupBuySessionId());
+        if (promotionQuote != null) {
+            order.setMarketingType(promotionQuote.activityType());
+            order.setMarketingActivityId(promotionQuote.activityId());
+            Product firstProduct = products.findByIdAndTenantId(request.items().get(0).productId(), tenantId).orElse(null);
+            long normal = firstProduct == null ? promotionQuote.priceCent() : firstProduct.getPriceCent();
+            order.setMarketingDiscountCent(Math.max(0, normal - promotionQuote.priceCent())
+                    * request.items().get(0).quantity());
+        } else if (reduction != null && reductionAmount > 0) {
+            order.setMarketingType("FULL_REDUCTION");
+            order.setMarketingActivityId(reduction.ruleId());
+            order.setMarketingDiscountCent(reductionAmount);
+        }
+        order.setMemberLevelId(memberBenefits.levelId());
+        order.setMemberLevelName(memberBenefits.levelName());
+        order.setMemberDiscountCent(memberDiscount);
+        if ("PICKUP".equals(fulfillmentInfo.deliveryType())) {
+            order.setPickupCode("PK" + UUID.randomUUID().toString().replace("-", "")
+                    .substring(0, 10).toUpperCase());
+        }
         order.setDeliveryType(fulfillmentInfo.deliveryType());
         order.setPickupPointId(fulfillmentInfo.pickupPointId());
         order.setPickupPointName(fulfillmentInfo.pickupPointName());
@@ -152,9 +227,20 @@ public class OrderService {
         order.setReceiverPhone(fulfillmentInfo.receiverPhone());
         order.setDeliveryAddress(fulfillmentInfo.deliveryAddress());
         order.setLeaderId(fulfillmentInfo.leaderId());
+        Store store = stores.findFirstByTenantIdAndEnabledTrueOrderByIsDefaultDescIdAsc(tenantId).orElse(null);
+        if (store != null) {
+            order.setStoreId(store.getId());
+            Warehouse warehouse = warehouses
+                    .findFirstByTenantIdAndStoreIdAndEnabledTrueOrderByIsDefaultDescIdAsc(
+                            tenantId, store.getId())
+                    .orElseGet(() -> warehouses
+                            .findFirstByTenantIdAndEnabledTrueOrderByIsDefaultDescIdAsc(tenantId).orElse(null));
+            if (warehouse != null) order.setWarehouseId(warehouse.getId());
+        }
         order.setRemark(trim(request.remark(), 200));
         order.setIdempotencyKey(normalizedKey);
         orders.save(order);
+        if (promotionQuote != null) promotions.reserve(tenantId, promotionQuote, request.items().get(0).quantity());
 
         for (OrderItem line : lines) {
             line.setOrderId(order.getId());
@@ -183,6 +269,7 @@ public class OrderService {
         order.setStatus("PAID");
         order.setPaidAt(Instant.now());
         orders.save(order);
+        logistics.addSystem(tenantId, id, null, null, "订单已支付", "PAID");
 
         Member member = lockMember(tenantId, order.getMemberId());
         member.setTotalSpentCent(member.getTotalSpentCent() + order.getPayAmountCent());
@@ -234,6 +321,8 @@ public class OrderService {
         order.setLogisticsCompany(trim(request.company(), 50));
         order.setLogisticsNo(trim(request.trackingNo(), 64));
         orders.save(order);
+        logistics.addSystem(tenantId, id, order.getLogisticsCompany(), order.getLogisticsNo(),
+                "商家已发货", "DELIVERING");
         audit(tenantId, "order.deliver", "order", String.valueOf(id),
                 Map.of("orderNo", order.getOrderNo(), "company", order.getLogisticsCompany(),
                         "trackingNo", order.getLogisticsNo()));
@@ -249,8 +338,72 @@ public class OrderService {
         order.setStatus("COMPLETED");
         order.setCompletedAt(Instant.now());
         orders.save(order);
+        logistics.addSystem(tenantId, id, null, null, "订单已完成", "COMPLETED");
         audit(tenantId, "order.complete", "order", String.valueOf(id), Map.of("orderNo", order.getOrderNo()));
         return order;
+    }
+
+    @Transactional
+    public Order verifyPickup(Long tenantId, Long id, String code) {
+        Order order = lockOrder(tenantId, id);
+        if (!"PICKUP".equals(order.getDeliveryType())) {
+            throw new ApiException(HttpStatus.CONFLICT, "DELIVERY_TYPE", "该订单不是自提订单");
+        }
+        if (order.getPickupCode() == null || !order.getPickupCode().equalsIgnoreCase(trim(code, 32))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PICKUP_CODE", "核销码不正确");
+        }
+        if (order.getPickupVerifiedAt() != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "PICKUP_VERIFIED", "订单已经核销");
+        }
+        if (!java.util.Set.of("PAID", "DELIVERING").contains(order.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "当前订单状态不能核销");
+        }
+        order.setPickupVerifiedAt(Instant.now());
+        order.setPickupVerifiedBy(TenantContext.require().userId());
+        order.setStatus("COMPLETED");
+        order.setCompletedAt(Instant.now());
+        orders.save(order);
+        logistics.addSystem(tenantId, id, null, null, "自提核销成功", "COMPLETED");
+        audit(tenantId, "order.pickup-verify", "order", String.valueOf(id),
+                Map.of("orderNo", order.getOrderNo(), "pickupCode", order.getPickupCode()));
+        return order;
+    }
+
+    @Transactional
+    public Order verifyPickupByCode(Long tenantId, String code) {
+        if (code == null || code.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PICKUP_CODE", "请输入自提码");
+        }
+        Order order = orders.findByTenantIdAndPickupCode(tenantId, code.trim().toUpperCase())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PICKUP_CODE", "未找到对应自提订单"));
+        return verifyPickup(tenantId, order.getId(), code);
+    }
+
+    @Transactional
+    public List<Order> bulkDeliver(Long tenantId, List<OrderDtos.BulkDeliverItem> rows) {
+        if (rows == null || rows.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "请选择订单");
+        List<Order> result = new ArrayList<>();
+        for (OrderDtos.BulkDeliverItem row : rows) {
+            if (row == null || row.orderId() == null) continue;
+            result.add(deliver(tenantId, row.orderId(), new OrderDtos.DeliverRequest(row.company(), row.trackingNo())));
+        }
+        return result;
+    }
+
+    public String pickupCode(Long tenantId, Long memberId, Long orderId) {
+        Order order = orders.findByIdAndTenantId(orderId, tenantId)
+                .filter(item -> item.getMemberId().equals(memberId))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
+        if (order.getPickupCode() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PICKUP_NOT_AVAILABLE", "该订单不是自提订单");
+        }
+        if (!java.util.Set.of("PAID", "DELIVERING").contains(order.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "订单支付后才能出示自提码");
+        }
+        if (order.getPickupVerifiedAt() != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "PICKUP_VERIFIED", "订单已经核销");
+        }
+        return order.getPickupCode();
     }
 
     @Transactional
@@ -267,6 +420,8 @@ public class OrderService {
         order.setCancelledAt(Instant.now());
         order.setRemark(trim(reason, 200));
         orders.save(order);
+        promotions.release(tenantId, order.getMarketingType(), order.getMarketingActivityId(),
+                order.getMemberId(), totalQuantity(order));
         listeners.forEach(listener -> listener.onCancelled(order));
         audit(tenantId, "order.cancel", "order", String.valueOf(id),
                 Map.of("orderNo", order.getOrderNo(), "reason", order.getRemark()));
@@ -281,6 +436,7 @@ public class OrderService {
             if (existing != null) return existing;
         }
         Order order = lockOrder(tenantId, id);
+        risk.check(tenantId, order.getMemberId(), "REFUND_REQUEST", "ORDER", String.valueOf(id));
         if (!java.util.Set.of("PAID", "DELIVERING", "COMPLETED").contains(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "当前订单状态不支持退款");
         }
@@ -354,7 +510,11 @@ public class OrderService {
             Member member = lockMember(tenantId, order.getMemberId());
             member.setTotalSpentCent(Math.max(0, member.getTotalSpentCent() - order.getPayAmountCent()));
             member.setOrderCount(Math.max(0, member.getOrderCount() - 1));
-            long earned = Math.max(0, order.getPayAmountCent() / 100);
+            long earned = pointsLedger.findByTenantIdAndMemberIdAndRefId(
+                            tenantId, order.getMemberId(), order.getOrderNo()).stream()
+                    .mapToLong(PointsLedgerEntry::getChangeAmount)
+                    .filter(value -> value > 0)
+                    .sum();
             if (earned > 0) {
                 member.setPoints(member.getPoints() - earned);
                 PointsLedgerEntry entry = new PointsLedgerEntry();
@@ -370,6 +530,8 @@ public class OrderService {
                 coupons.restoreAfterRefund(tenantId, order.getCouponId(), order.getId());
             }
             order.setStatus("REFUNDED");
+            promotions.release(tenantId, order.getMarketingType(), order.getMarketingActivityId(),
+                    order.getMemberId(), totalQuantity(order));
         }
         orders.save(order);
         refunds.save(refund);
@@ -436,6 +598,10 @@ public class OrderService {
         sku.setImageUrl(product.getImageUrl());
         sku.setEnabled(true);
         return skus.saveAndFlush(sku);
+    }
+
+    private int totalQuantity(Order order) {
+        return items.findByOrderId(order.getId()).stream().mapToInt(OrderItem::getQuantity).sum();
     }
 
     private void audit(Long tenantId, String action, String resource, String resourceId, Object detail) {

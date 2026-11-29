@@ -44,6 +44,15 @@ public class Order {
     @Column(nullable = false)
     private Long payAmountCent;
 
+    @Column(nullable = false)
+    private Long shippingFeeCent = 0L;
+    private Long shippingTemplateId;
+
+    @Column(length = 32)
+    private String pickupCode;
+    private Instant pickupVerifiedAt;
+    private Long pickupVerifiedBy;
+
     @Column(length = 200)
     private String remark;
 
@@ -75,6 +84,16 @@ public class Order {
 
     private Long groupBuyId;
     private Long groupBuySessionId;
+    @Column(length = 24)
+    private String marketingType;
+    private Long marketingActivityId;
+    @Column(nullable = false)
+    private Long marketingDiscountCent = 0L;
+    private Long memberLevelId;
+    @Column(length = 60)
+    private String memberLevelName;
+    @Column(nullable = false)
+    private Long memberDiscountCent = 0L;
 
     @Column(nullable = false, length = 24)
     private String deliveryType = "PICKUP";
@@ -91,6 +110,9 @@ public class Order {
     @Column(length = 255)
     private String deliveryAddress;
     private Long leaderId;
+
+    private Long storeId;
+    private Long warehouseId;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

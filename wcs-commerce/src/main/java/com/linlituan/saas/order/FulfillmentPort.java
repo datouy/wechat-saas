@@ -6,6 +6,6 @@ public interface FulfillmentPort {
 
     record FulfillmentInfo(String deliveryType, Long pickupPointId, String pickupPointName,
                            String pickupAddress, String receiverName, String receiverPhone,
-                           String deliveryAddress, Long leaderId) {
+                           String deliveryAddress, String province, String city, Long leaderId) {
     }
 }

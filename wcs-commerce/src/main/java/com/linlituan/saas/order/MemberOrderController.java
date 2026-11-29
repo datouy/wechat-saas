@@ -20,13 +20,16 @@ public class MemberOrderController {
     private final OrderRepository orders;
     private final OrderItemRepository items;
     private final MemberRepository members;
+    private final QrCodeService qrCodes;
 
     public MemberOrderController(OrderService service, OrderRepository orders,
-                                 OrderItemRepository items, MemberRepository members) {
+                                 OrderItemRepository items, MemberRepository members,
+                                 QrCodeService qrCodes) {
         this.service = service;
         this.orders = orders;
         this.items = items;
         this.members = members;
+        this.qrCodes = qrCodes;
     }
 
     @PostMapping
@@ -54,13 +57,20 @@ public class MemberOrderController {
                 .filter(item -> item.getMemberId().equals(context.userId()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
         List<OrderDtos.ItemView> itemViews = items.findByOrderId(order.getId()).stream()
-                .map(item -> new OrderDtos.ItemView(item.getProductId(), item.getProductName(),
+                .map(item -> new OrderDtos.ItemView(item.getId(), item.getProductId(), item.getProductName(),
                         item.getSkuId(), item.getSkuName(), item.getUnitPriceCent(),
                         item.getQuantity(), item.getSubtotalCent()))
                 .toList();
         String memberName = members.findByIdAndTenantId(context.userId(), context.tenantId())
                 .map(Member::getNickname).orElse("会员");
         return ApiResponse.ok(new OrderDtos.OrderDetail(toView(order, memberName), itemViews, List.of()));
+    }
+
+    @GetMapping("/{id}/pickup-qr")
+    public ApiResponse<java.util.Map<String, String>> pickupQr(@PathVariable Long id) {
+        TenantContext.Context context = TenantContext.require();
+        String code = service.pickupCode(context.tenantId(), context.userId(), id);
+        return ApiResponse.ok(java.util.Map.of("code", code, "image", qrCodes.dataUrl(code, 420)));
     }
 
     private OrderDtos.OrderView toView(Order order) {
@@ -70,12 +80,14 @@ public class MemberOrderController {
 
     private OrderDtos.OrderView toView(Order order, String name) {
         return new OrderDtos.OrderView(order.getId(), order.getOrderNo(), order.getStatus(), order.getPaymentMode(),
-                order.getGoodsAmountCent(), order.getPayAmountCent(), order.getRefundedAmountCent(),
+                order.getGoodsAmountCent(), order.getShippingFeeCent(), order.getPayAmountCent(),
+                order.getRefundedAmountCent(),
                 order.getRefundProcessingAmountCent(), name,
                 order.getLogisticsCompany(), order.getLogisticsNo(), order.getCreatedAt(), order.getDeliveredAt(),
-                order.getCompletedAt(), order.getCouponAmountCent(), order.getDeliveryType(), order.getPickupPointId(),
+                order.getCompletedAt(), order.getCouponAmountCent(), order.getMarketingDiscountCent(),
+                order.getMemberDiscountCent(), order.getMemberLevelName(), order.getDeliveryType(), order.getPickupPointId(),
                 order.getPickupPointName(), order.getPickupAddress(), order.getReceiverName(),
-                order.getReceiverPhone(), order.getDeliveryAddress());
+                order.getReceiverPhone(), order.getDeliveryAddress(), order.getPickupCode());
     }
 }
 

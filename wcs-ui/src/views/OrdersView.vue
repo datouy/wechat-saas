@@ -8,6 +8,9 @@ const orders = ref<OrderPageRow[]>([])
 const status = ref('')
 const loading = ref(true)
 const error = ref('')
+const selectedOrders = ref<OrderPageRow[]>([])
+const bulkDialog = ref(false)
+const bulkForm = reactive({ company: '顺丰', trackingNos: '' })
 
 const deliverDialog = ref(false)
 const deliverTarget = ref<OrderPageRow | null>(null)
@@ -138,6 +141,58 @@ async function saveRefund() {
   }
 }
 
+function selectOrders(rows: OrderPageRow[]) {
+  selectedOrders.value = rows
+}
+
+function openBulkDeliver() {
+  const delivering = selectedOrders.value.filter(row => row.status === 'PAID')
+  if (!delivering.length) {
+    ElMessage.warning('请先选择待发货订单')
+    return
+  }
+  bulkForm.company = '顺丰'
+  bulkForm.trackingNos = ''
+  bulkDialog.value = true
+}
+
+async function saveBulkDeliver() {
+  const rows = selectedOrders.value.filter(row => row.status === 'PAID')
+  const trackingNos = bulkForm.trackingNos.split(/\r?\n/).map(item => item.trim()).filter(Boolean)
+  if (!bulkForm.company.trim() || trackingNos.length !== rows.length) {
+    ElMessage.warning(`请为 ${rows.length} 个订单逐行填写物流单号`)
+    return
+  }
+  try {
+    await api.bulkDeliver(rows.map((row, index) => ({
+      orderId: row.id,
+      company: bulkForm.company,
+      trackingNo: trackingNos[index]
+    })))
+    selectedOrders.value = []
+    bulkDialog.value = false
+    ElMessage.success(`已批量发货 ${rows.length} 单`)
+    await load()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '批量发货失败')
+  }
+}
+
+async function exportOrders() {
+  try {
+    const blob = await api.exportOrders(status.value || undefined)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `orders-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('订单 CSV 已导出')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '导出失败')
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -147,16 +202,21 @@ onMounted(load)
       <div><p class="eyebrow">FULFILLMENT</p><h2>订单履约</h2><p>从支付、发货到退款，状态清晰，动作可追溯。</p></div>
       <span class="online-pill"><i></i> {{ orders.length }} 条记录</span>
     </section>
-    <div class="filter-capsules">
-      <button v-for="item in statuses" :key="item.value" type="button" :class="{ active: status === item.value }" @click="setStatus(item.value)">{{ item.label }}</button>
+    <div class="orders-toolbar">
+      <div class="filter-capsules">
+        <button v-for="item in statuses" :key="item.value" type="button" :class="{ active: status === item.value }" @click="setStatus(item.value)">{{ item.label }}</button>
+      </div>
+      <div class="search-row"><button class="button" type="button" @click="exportOrders">导出 CSV</button><button class="button primary" type="button" @click="openBulkDeliver">批量发货{{ selectedOrders.length ? ` (${selectedOrders.filter(row => row.status === 'PAID').length})` : '' }}</button></div>
     </div>
     <div v-if="error" class="form-error">{{ error }}</div>
     <el-skeleton v-if="loading" :rows="5" animated />
     <section v-else class="glass-card table-card" v-tilt>
       <el-table :data="orders" class="glass-table" empty-text="暂无订单">
+        <el-table-column type="selection" width="46" @selection-change="selectOrders" />
         <el-table-column prop="orderNo" label="订单号" min-width="170" />
         <el-table-column prop="memberName" label="客户" width="100" />
         <el-table-column label="实付" width="110"><template #default="{ row }">{{ money(row.payAmountCent) }}</template></el-table-column>
+        <el-table-column label="优惠" width="150"><template #default="{ row }"><small>活动 {{ money(row.marketingDiscountCent) }} · 会员 {{ money(row.memberDiscountCent) }}</small></template></el-table-column>
         <el-table-column label="退款" width="150"><template #default="{ row }">{{ money(row.refundedAmountCent) }}<small v-if="row.refundProcessingAmountCent" class="muted"> · 处理中 {{ money(row.refundProcessingAmountCent) }}</small></template></el-table-column>
         <el-table-column label="状态" width="105"><template #default="{ row }"><span class="status-pill">{{ row.status }}</span></template></el-table-column>
         <el-table-column label="物流" min-width="130"><template #default="{ row }"><span v-if="row.logisticsNo">{{ row.logisticsCompany }} {{ row.logisticsNo }}</span><span v-else class="muted">-</span></template></el-table-column>
@@ -192,6 +252,13 @@ onMounted(load)
       </el-form>
       <template #footer><button class="button" type="button" @click="refundDialog = false">取消</button><button class="button primary" type="button" @click="saveRefund">确认退款</button></template>
     </el-dialog>
+
+    <el-dialog v-model="bulkDialog" title="批量发货" width="520px">
+      <p class="dialog-hint">已选择 {{ selectedOrders.filter(row => row.status === 'PAID').length }} 个待发货订单，请按订单顺序逐行填写物流单号。</p>
+      <el-form label-position="top"><el-form-item label="物流公司"><el-input v-model="bulkForm.company" /></el-form-item><el-form-item label="物流单号（每行一个）"><el-input v-model="bulkForm.trackingNos" type="textarea" :rows="7" /></el-form-item></el-form>
+      <div class="bulk-orders"><span v-for="row in selectedOrders.filter(item => item.status === 'PAID')" :key="row.id">{{ row.orderNo }}</span></div>
+      <template #footer><button class="button" type="button" @click="bulkDialog = false">取消</button><button class="button primary" type="button" @click="saveBulkDeliver">确认批量发货</button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -200,5 +267,9 @@ onMounted(load)
 .order-actions .danger { color: #9f3f32; }
 .dialog-hint { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
 .muted { color: var(--muted); }
+.orders-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.bulk-orders { max-height: 100px; overflow: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.bulk-orders span { padding: 4px 7px; border-radius: 8px; background: rgba(196,91,60,.08); color: var(--muted); font-size: 9px; }
+@media (max-width: 820px) { .orders-toolbar { align-items: stretch; flex-direction: column; } }
 </style>
 

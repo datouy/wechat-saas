@@ -48,7 +48,7 @@ public class FulfillmentService implements FulfillmentPort {
             String address = Stream.of(community.getName(), point.getAddress())
                     .filter(value -> value != null && !value.isBlank()).collect(Collectors.joining(" · "));
             return new FulfillmentInfo("PICKUP", point.getId(), point.getName(), address,
-                    point.getContactName(), point.getContactPhone(), address, leaderId);
+                    point.getContactName(), point.getContactPhone(), address, null, null, leaderId);
         }
         if ("HOME".equals(type)) {
             if (addressId == null) {
@@ -59,7 +59,7 @@ public class FulfillmentService implements FulfillmentPort {
             String full = Stream.of(address.getProvince(), address.getCity(), address.getDistrict(), address.getDetail())
                     .filter(value -> value != null && !value.isBlank()).collect(Collectors.joining(" "));
             return new FulfillmentInfo("HOME", null, null, null, address.getReceiverName(),
-                    address.getPhone(), full, null);
+                    address.getPhone(), full, address.getProvince(), address.getCity(), null);
         }
         throw new ApiException(HttpStatus.BAD_REQUEST, "DELIVERY_TYPE", "配送方式无效");
     }

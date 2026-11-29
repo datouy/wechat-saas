@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
     List<OrderItem> findByOrderId(Long orderId);
+    java.util.Optional<OrderItem> findByIdAndOrderId(Long id, Long orderId);
 
     @Query("select count(oi) from OrderItem oi, Order o where oi.orderId = o.id "
             + "and o.tenantId = :tenantId and o.memberId = :memberId and oi.productId = :productId "

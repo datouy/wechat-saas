@@ -1,5 +1,5 @@
 <script setup>
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { api } from '../../api/client'
 
@@ -8,6 +8,8 @@ const quantity = ref(1)
 const loading = ref(true)
 const error = ref('')
 const selectedSkuId = ref(null)
+const favorited = ref(false)
+const reviews = ref([])
 const activeSku = computed(() => (product.value?.skus || []).find(sku => sku.id === selectedSkuId.value) || (product.value?.skus || [])[0] || null)
 const displayPrice = computed(() => activeSku.value?.priceCent || product.value?.priceCent || 0)
 const displayOriginal = computed(() => activeSku.value?.originalPriceCent || product.value?.originalPriceCent || 0)
@@ -26,13 +28,33 @@ async function addCart() {
   }
 }
 
+async function toggleFavorite() {
+  try {
+    if (favorited.value) await api.removeFavorite(product.value.id)
+    else await api.addFavorite(product.value.id)
+    favorited.value = !favorited.value
+    uni.showToast({ title: favorited.value ? '已收藏' : '已取消收藏', icon: 'success' })
+  } catch (err) {
+    uni.showToast({ title: err.message || '操作失败', icon: 'none' })
+  }
+}
+
+function openPoster() {
+  uni.navigateTo({ url: `/pages/share-poster/share-poster?id=${product.value.id}` })
+}
+
 function buyNow() {
   uni.navigateTo({ url: `/pages/checkout/checkout?productId=${product.value.id}&skuId=${activeSku.value?.id || ''}&quantity=${quantity.value}` })
 }
 
 onLoad(async options => {
   try {
-    product.value = await api.product(options.id)
+    const [product, favorites, reviewRows] = await Promise.all([
+      api.product(options.id), api.favorites(), api.reviews(options.id)
+    ])
+    product.value = product
+    favorited.value = (favorites || []).some(item => item.id === product.id)
+    reviews.value = reviewRows || []
     selectedSkuId.value = product.value.skus?.find(sku => sku.enabled)?.id || product.value.skus?.[0]?.id || null
   } catch (err) {
     error.value = err.message || '加载失败'
@@ -40,6 +62,11 @@ onLoad(async options => {
     loading.value = false
   }
 })
+
+onShareAppMessage(() => ({
+  title: product.value ? `推荐「${product.value.name}」` : '邻里团社区好物',
+  path: product.value ? `/pages/product-detail/product-detail?id=${product.value.id}` : '/pages/index/index'
+}))
 </script>
 
 <template>
@@ -80,8 +107,19 @@ onLoad(async options => {
         </view>
       </view>
       <view class="actions">
+        <button class="quiet" @click="toggleFavorite">{{ favorited ? '已收藏' : '收藏' }}</button>
+        <button class="quiet" @click="openPoster">分享海报</button>
         <button class="quiet" @click="addCart">加入购物车</button>
         <button class="primary" :disabled="displayStock <= 0" @click="buyNow">立即结算</button>
+      </view>
+      <view class="reviews glass">
+        <view class="section-row"><text class="reviews-title">商品评价</text><text class="muted">{{ reviews.length }} 条</text></view>
+        <view v-if="reviews.length === 0" class="review-empty">暂时还没有评价，完成订单后来说说体验吧。</view>
+        <view v-for="review in reviews" :key="review.id" class="review-row">
+          <view class="review-head"><text>{{ '★'.repeat(review.rating) }}</text><text class="muted">{{ String(review.createdAt || '').slice(0, 10) }}</text></view>
+          <view>{{ review.content }}</view>
+          <view v-if="review.merchantReply" class="merchant-reply">商家回复：{{ review.merchantReply }}</view>
+        </view>
       </view>
     </template>
   </view>
@@ -108,9 +146,15 @@ onLoad(async options => {
 .quantity { margin-top: 30rpx; padding: 24rpx; display: flex; justify-content: space-between; align-items: center; }
 .stepper { display: flex; align-items: center; gap: 20rpx; }
 .stepper button { width: 60rpx; height: 60rpx; padding: 0; border-radius: 50%; background: rgba(196,91,60,.12); color: #a7462e; }
-.actions { margin-top: 30rpx; display: grid; grid-template-columns: 1fr 1.4fr; gap: 16rpx; }
+.actions { margin-top: 30rpx; display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; }
 .actions button { min-height: 86rpx; border-radius: 999rpx; font-size: 25rpx; }
 .quiet { background: rgba(255,255,255,.52); border: 1rpx solid rgba(255,255,255,.8); }
 .primary { background: #c45b3c; color: #fff; }
 .state { padding: 50rpx; text-align: center; }
+.reviews { margin-top: 28rpx; padding: 24rpx; }
+.section-row, .review-head { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+.reviews-title { font-family: Georgia, "Songti SC", serif; font-size: 32rpx; }
+.review-empty { margin-top: 18rpx; color: #7d685e; font-size: 21rpx; line-height: 1.7; }
+.review-row { padding: 20rpx 0; display: grid; gap: 9rpx; border-top: 1rpx solid rgba(255,255,255,.45); font-size: 22rpx; line-height: 1.6; }
+.merchant-reply { padding: 12rpx 16rpx; border-radius: 14rpx; background: rgba(196,91,60,.08); color: #7d685e; font-size: 20rpx; }
 </style>

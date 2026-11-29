@@ -35,6 +35,22 @@ public class AfterSale {
     private String handleNote;
     private Long handledBy;
     private Instant handledAt;
+    private Instant slaDeadline;
+    @Column(length = 50)
+    private String returnCompany;
+    @Column(length = 64)
+    private String returnTrackingNo;
+    private Instant returnedAt;
+    private Instant receivedAt;
+    private Long receivedBy;
+    @Column(length = 50)
+    private String exchangeCompany;
+    @Column(length = 64)
+    private String exchangeTrackingNo;
+    private Instant exchangeShippedAt;
+    private Instant exchangedAt;
+    @Column(nullable = false)
+    private Boolean slaBreached = false;
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
