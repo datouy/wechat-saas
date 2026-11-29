@@ -2,6 +2,7 @@ package com.linlituan.saas.order;
 
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.common.ApiResponse;
+import com.linlituan.saas.common.PageResponse;
 import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.security.TenantContext;
@@ -21,9 +22,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @RestController
-@RequestMapping("/api/orders")
+@RequestMapping("/api/admin/orders")
+@PreAuthorize("hasAnyRole('OWNER','MANAGER','FULFILLMENT')")
 public class OrderController {
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
@@ -41,7 +45,7 @@ public class OrderController {
     }
 
     @GetMapping
-    public ApiResponse<Page<OrderDtos.OrderView>> list(@RequestParam(required = false) String status,
+    public ApiResponse<PageResponse<OrderDtos.OrderView>> list(@RequestParam(required = false) String status,
                                                        @RequestParam(defaultValue = "1") int page,
                                                        @RequestParam(defaultValue = "20") int size) {
         Long tenantId = TenantContext.require().tenantId();
@@ -50,7 +54,9 @@ public class OrderController {
         Page<Order> result = status == null || status.isBlank()
                 ? orders.findByTenantIdOrderByCreatedAtDesc(tenantId, pageable)
                 : orders.findByTenantIdAndStatusOrderByCreatedAtDesc(tenantId, status.trim().toUpperCase(), pageable);
-        return ApiResponse.ok(result.map(this::toView));
+        List<OrderDtos.OrderView> views = toViews(result.getContent());
+        return ApiResponse.ok(PageResponse.of(views, result.getTotalElements(), result.getTotalPages(),
+                result.getNumber(), result.getSize()));
     }
 
     @GetMapping("/{id}")
@@ -110,10 +116,28 @@ public class OrderController {
 
     private OrderDtos.OrderView toView(Order order) {
         String memberName = members.findById(order.getMemberId()).map(Member::getNickname).orElse("未知会员");
+        return toView(order, memberName);
+    }
+
+    private List<OrderDtos.OrderView> toViews(List<Order> rows) {
+        if (rows.isEmpty()) return List.of();
+        Map<Long, String> memberNames = members.findByIdInAndTenantId(
+                        rows.stream().map(Order::getMemberId).collect(Collectors.toSet()),
+                        TenantContext.require().tenantId()).stream()
+                .collect(Collectors.toMap(Member::getId, Member::getNickname));
+        return rows.stream().map(order -> toView(order,
+                memberNames.getOrDefault(order.getMemberId(), "未知会员"))).toList();
+    }
+
+    private OrderDtos.OrderView toView(Order order, String memberName) {
         return new OrderDtos.OrderView(order.getId(), order.getOrderNo(), order.getStatus(),
                 order.getPaymentMode(), order.getGoodsAmountCent(), order.getPayAmountCent(),
-                order.getRefundedAmountCent(), memberName, order.getLogisticsCompany(), order.getLogisticsNo(),
-                order.getCreatedAt(), order.getDeliveredAt(), order.getCompletedAt());
+                order.getRefundedAmountCent(), order.getRefundProcessingAmountCent(), memberName,
+                order.getLogisticsCompany(), order.getLogisticsNo(),
+                order.getCreatedAt(), order.getDeliveredAt(), order.getCompletedAt(),
+                order.getCouponAmountCent(), order.getDeliveryType(), order.getPickupPointId(),
+                order.getPickupPointName(), order.getPickupAddress(), order.getReceiverName(),
+                order.getReceiverPhone(), order.getDeliveryAddress());
     }
 }
 

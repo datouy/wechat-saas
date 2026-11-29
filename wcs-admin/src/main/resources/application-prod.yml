@@ -1,0 +1,30 @@
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  bootstrap:
+    enabled: true
+    platform-code: ${APP_BOOTSTRAP_PLATFORM_CODE:t-platform}
+    platform-name: ${APP_BOOTSTRAP_PLATFORM_NAME:平台运营}
+    platform-username: ${APP_BOOTSTRAP_PLATFORM_USERNAME:}
+    platform-password: ${APP_BOOTSTRAP_PLATFORM_PASSWORD:}
+    platform-display-name: ${APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME:平台管理员}
+  seed:
+    enabled: false
+  jwt:
+    secret: ${APP_JWT_SECRET}
+  security:
+    secret-encryption-key: ${APP_SECURITY_SECRET_ENCRYPTION_KEY}
+  redis:
+    enabled: true
+  wechat:
+    mock: false
+    real-payment-enabled: ${APP_WECHAT_REAL_PAYMENT_ENABLED:false}

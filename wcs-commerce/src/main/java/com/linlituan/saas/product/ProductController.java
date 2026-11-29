@@ -1,6 +1,7 @@
 package com.linlituan.saas.product;
 
 import com.linlituan.saas.common.ApiResponse;
+import com.linlituan.saas.common.PageResponse;
 import com.linlituan.saas.security.TenantContext;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -20,7 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/products")
+@RequestMapping("/api/admin/products")
+@PreAuthorize("hasAnyRole('OWNER','MANAGER')")
 public class ProductController {
     private final ProductRepository products;
     private final ProductService service;
@@ -31,7 +33,7 @@ public class ProductController {
     }
 
     @GetMapping
-    public ApiResponse<Page<ProductDtos.ProductView>> list(@RequestParam(required = false) String keyword,
+    public ApiResponse<PageResponse<ProductDtos.ProductView>> list(@RequestParam(required = false) String keyword,
                                                            @RequestParam(defaultValue = "1") int page,
                                                            @RequestParam(defaultValue = "20") int size) {
         Long tenantId = TenantContext.require().tenantId();
@@ -40,7 +42,9 @@ public class ProductController {
         Page<Product> result = keyword == null || keyword.isBlank()
                 ? products.findByTenantIdOrderByCreatedAtDesc(tenantId, pageable)
                 : products.findByTenantIdAndNameContainingIgnoreCaseOrderByCreatedAtDesc(tenantId, keyword.trim(), pageable);
-        return ApiResponse.ok(result.map(this::toView));
+        Page<ProductDtos.ProductView> mapped = result.map(this::toView);
+        return ApiResponse.ok(PageResponse.of(mapped.getContent(), mapped.getTotalElements(),
+                mapped.getTotalPages(), mapped.getNumber(), mapped.getSize()));
     }
 
     @GetMapping("/{id}")

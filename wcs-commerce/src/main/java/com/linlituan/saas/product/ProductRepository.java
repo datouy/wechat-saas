@@ -13,8 +13,13 @@ import java.util.Optional;
 public interface ProductRepository extends JpaRepository<Product, Long> {
     Page<Product> findByTenantIdOrderByCreatedAtDesc(Long tenantId, Pageable pageable);
     Page<Product> findByTenantIdAndNameContainingIgnoreCaseOrderByCreatedAtDesc(Long tenantId, String keyword, Pageable pageable);
+    Page<Product> findByTenantIdAndOnSaleTrueOrderByCreatedAtDesc(Long tenantId, Pageable pageable);
+    Page<Product> findByTenantIdAndOnSaleTrueAndNameContainingIgnoreCaseOrderByCreatedAtDesc(
+            Long tenantId, String keyword, Pageable pageable);
     long countByTenantId(Long tenantId);
     Optional<Product> findByIdAndTenantId(Long id, Long tenantId);
+    Optional<Product> findByIdAndTenantIdAndOnSaleTrue(Long id, Long tenantId);
+    java.util.List<Product> findByIdInAndTenantId(java.util.Collection<Long> ids, Long tenantId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Product p where p.id = :id and p.tenantId = :tenantId")

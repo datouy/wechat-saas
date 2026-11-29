@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '../store/auth'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 
-const items = [
+const adminItems = [
   { path: '/dashboard', icon: '今', label: '今天' },
   { path: '/products', icon: '商', label: '商品' },
   { path: '/orders', icon: '单', label: '订单' },
@@ -12,6 +15,12 @@ const items = [
   { path: '/settings', icon: '设', label: '设置' },
   { path: '/audit', icon: '审', label: '审计' }
 ]
+
+const platformItems = [
+  { path: '/platform/tenants', icon: '租', label: '租户' }
+]
+
+const items = computed(() => auth.user?.role === 'PLATFORM_ADMIN' ? platformItems : adminItems)
 
 function fullscreen() {
   if (document.fullscreenElement) {

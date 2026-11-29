@@ -1,0 +1,128 @@
+<script setup>
+import { onLoad } from '@dcloudio/uni-app'
+import { computed, ref } from 'vue'
+import { api, newIdempotencyKey } from '../../api/client'
+
+const lines = ref([])
+const pickupPoints = ref([])
+const addresses = ref([])
+const coupons = ref([])
+const deliveryType = ref('PICKUP')
+const selectedPickup = ref('')
+const selectedAddress = ref('')
+const selectedCoupon = ref('')
+const selectedCouponLabel = ref('不使用优惠券')
+const remark = ref('')
+const fromCart = ref(false)
+const groupBuyId = ref('')
+const submitting = ref(false)
+const idempotencyKey = ref(newIdempotencyKey())
+const couponOptions = computed(() => ['不使用优惠券', ...coupons.value.filter(item => item.status === 'UNUSED').map(item => `${item.name}（减${money(item.amountCent)}）`)])
+
+function money(cents) {
+  return '¥' + (Number(cents || 0) / 100).toFixed(2)
+}
+
+function selectCoupon(event) {
+  const index = Number(event.detail.value)
+  selectedCouponLabel.value = couponOptions.value[index]
+  if (index === 0) { selectedCoupon.value = ''; return }
+  selectedCoupon.value = coupons.value.filter(item => item.status === 'UNUSED')[index - 1]?.id || ''
+}
+
+async function load() {
+  try {
+    const [points, addressRows, couponRows] = await Promise.all([api.pickupPoints(), api.addresses(), api.coupons()])
+    pickupPoints.value = points || []
+    addresses.value = addressRows || []
+    coupons.value = couponRows || []
+    selectedPickup.value = pickupPoints.value[0]?.id || ''
+    selectedAddress.value = addresses.value[0]?.id || ''
+  } catch (err) {
+    uni.showToast({ title: err.message || '结算信息加载失败', icon: 'none' })
+  }
+}
+
+async function submit() {
+  if (!lines.value.length) return
+  if (deliveryType.value === 'PICKUP' && !selectedPickup.value) {
+    uni.showToast({ title: '请选择自提点', icon: 'none' }); return
+  }
+  submitting.value = true
+  try {
+    const order = await api.createOrder({
+      items: lines.value,
+      remark: remark.value,
+      couponId: selectedCoupon.value || null,
+      groupBuyId: groupBuyId.value || null,
+      deliveryType: deliveryType.value,
+      pickupPointId: deliveryType.value === 'PICKUP' ? Number(selectedPickup.value) : null,
+      addressId: deliveryType.value === 'HOME' ? Number(selectedAddress.value) : null
+    }, idempotencyKey.value)
+    if (fromCart.value) await api.clearCart()
+    uni.removeStorageSync('checkout_lines')
+    uni.removeStorageSync('checkout_from_cart')
+    uni.showToast({ title: `订单 ${order.orderNo} 已创建`, icon: 'none' })
+    setTimeout(() => uni.switchTab({ url: '/pages/orders/orders' }), 500)
+  } catch (err) {
+    uni.showToast({ title: err.message || '下单失败', icon: 'none' })
+  } finally {
+    submitting.value = false
+  }
+}
+
+onLoad(async options => {
+  fromCart.value = options.fromCart === '1'
+  groupBuyId.value = options.groupBuyId || ''
+  if (fromCart.value) {
+    lines.value = uni.getStorageSync('checkout_lines') || []
+  } else if (options.productId) {
+    lines.value = [{ productId: Number(options.productId), quantity: Number(options.quantity || 1) }]
+  }
+  await load()
+})
+</script>
+
+<template>
+  <view class="page-pad checkout-page">
+    <view class="page-title">确认订单</view>
+    <view class="glass card">
+      <view class="section-label">收货方式</view>
+      <view class="switch-row">
+        <button :class="{ active: deliveryType === 'PICKUP' }" @click="deliveryType = 'PICKUP'">社区自提</button>
+        <button :class="{ active: deliveryType === 'HOME' }" @click="deliveryType = 'HOME'">送货上门</button>
+      </view>
+      <picker v-if="deliveryType === 'PICKUP'" :range="pickupPoints" range-key="name" @change="selectedPickup = pickupPoints[$event.detail.value].id">
+        <view class="picker-row">自提点：{{ pickupPoints.find(item => item.id === selectedPickup)?.name || '请选择' }}</view>
+      </picker>
+      <picker v-else :range="addresses" range-key="detail" @change="selectedAddress = addresses[$event.detail.value].id">
+        <view class="picker-row">地址：{{ addresses.find(item => item.id === selectedAddress)?.detail || '请选择' }}</view>
+      </picker>
+      <view class="link" @click="uni.navigateTo({ url: '/pages/addresses/addresses' })">管理收货地址</view>
+    </view>
+    <view class="glass card">
+      <view class="section-label">优惠券</view>
+      <picker :range="couponOptions" @change="selectCoupon">
+        <view class="picker-row">{{ selectedCouponLabel }}</view>
+      </picker>
+    </view>
+    <view class="glass card">
+      <view class="section-label">订单备注</view>
+      <input v-model="remark" class="remark" placeholder="选填，给团长留言" maxlength="200" />
+    </view>
+    <button class="submit" :disabled="submitting" @click="submit">{{ submitting ? '正在创建订单…' : '提交订单' }}</button>
+  </view>
+</template>
+
+<style>
+.page-title { font-family: Georgia, "Songti SC", serif; font-size: 50rpx; }
+.card { margin-top: 20rpx; padding: 26rpx; }
+.section-label { margin-bottom: 18rpx; font-weight: 700; }
+.switch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12rpx; }
+.switch-row button { min-height: 68rpx; border-radius: 999rpx; background: rgba(255,255,255,.48); color: #7d685e; font-size: 22rpx; }
+.switch-row button.active { background: #c45b3c; color: #fff; }
+.picker-row { margin-top: 18rpx; padding: 22rpx; border-radius: 20rpx; background: rgba(255,255,255,.42); font-size: 23rpx; }
+.link { margin-top: 14rpx; color: #a7462e; font-size: 21rpx; }
+.remark { min-height: 76rpx; padding: 0 18rpx; border-radius: 20rpx; background: rgba(255,255,255,.45); }
+.submit { margin-top: 28rpx; min-height: 86rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 25rpx; }
+</style>

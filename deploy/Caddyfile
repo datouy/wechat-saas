@@ -1,0 +1,11 @@
+{$APP_DOMAIN:localhost} {
+	encode zstd gzip
+
+	@mobileRoot path /mobile
+	redir @mobileRoot /mobile/ 308
+	handle_path /mobile/* {
+		reverse_proxy wcs-mobile:80
+	}
+
+	reverse_proxy wcs-ui:80
+}

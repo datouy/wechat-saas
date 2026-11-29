@@ -53,3 +53,42 @@ jobs:
         working-directory: wcs-mobile
         run: npm run build:mp-weixin
 
+  deployment:
+    runs-on: ubuntu-latest
+    needs: [wcs-admin, wcs-ui, wcs-mobile]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare production environment
+        run: cp .env.example .env
+      - name: Validate Compose model
+        run: docker compose config
+      - name: Validate Caddy configuration
+        run: docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Build containers
+        run: docker compose build wcs-admin wcs-ui wcs-mobile
+      - name: Start database, cache and backend
+        run: docker compose up -d mysql redis wcs-admin
+      - name: Wait for backend readiness
+        shell: bash
+        run: |
+          for attempt in $(seq 1 36); do
+            status="$(docker inspect --format='{{.State.Health.Status}}' "$(docker compose ps -q wcs-admin)" 2>/dev/null || true)"
+            if [ "$status" = "healthy" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose logs --no-color wcs-admin
+          exit 1
+      - name: Verify public readiness and first administrator
+        shell: bash
+        run: |
+          docker compose exec -T wcs-admin curl -fsS http://127.0.0.1:8080/actuator/health/readiness
+          response="$(docker compose exec -T wcs-admin curl -fsS -X POST http://127.0.0.1:8080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"tenantCode":"t-platform","username":"platform","password":"replace-with-at-least-12-characters"}')"
+          echo "$response" | grep -q '"success":true'
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v
+

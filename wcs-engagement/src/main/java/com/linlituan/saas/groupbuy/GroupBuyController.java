@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/group-buys")
+@RequestMapping("/api/admin/group-buys")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
 public class GroupBuyController {
     private final GroupBuyService service;

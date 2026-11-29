@@ -10,6 +10,10 @@ function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
 }
 
+function openProduct(product) {
+  uni.navigateTo({ url: '/pages/product-detail/product-detail?id=' + product.id })
+}
+
 async function load() {
   if (!uni.getStorageSync('wechat_saas_token')) {
     uni.navigateTo({ url: '/pages/login/login' })
@@ -36,7 +40,7 @@ onMounted(load)
     <view v-if="error" class="error-line">{{ error }}</view>
     <view v-if="loading" class="loading glass">正在加载…</view>
     <view v-else class="list">
-      <view v-for="product in products" :key="product.id" class="item glass">
+      <view v-for="product in products" :key="product.id" class="item glass" @click="openProduct(product)">
         <view class="item-mark">{{ product.name.slice(0, 1) }}</view>
         <view class="item-main">
           <view class="item-title">{{ product.name }} <text class="pill">{{ product.onSale ? '在售' : '下架' }}</text></view>

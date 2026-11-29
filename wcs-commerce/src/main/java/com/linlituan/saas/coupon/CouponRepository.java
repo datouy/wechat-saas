@@ -11,6 +11,7 @@ import java.util.Optional;
 
 public interface CouponRepository extends JpaRepository<Coupon, Long> {
     long countByTemplateIdAndMemberId(Long templateId, Long memberId);
+    java.util.Optional<Coupon> findByIdAndTenantId(Long id, Long tenantId);
     List<Coupon> findByTenantIdAndMemberIdOrderByCreatedAtDesc(Long tenantId, Long memberId);
     List<Coupon> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
 

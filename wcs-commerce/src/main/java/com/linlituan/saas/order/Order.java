@@ -62,6 +62,35 @@ public class Order {
     @Column(nullable = false)
     private Long refundedAmountCent = 0L;
 
+    @Column(nullable = false)
+    private Long refundProcessingAmountCent = 0L;
+
+    @Column(length = 96)
+    private String idempotencyKey;
+
+    private Long couponId;
+
+    @Column(nullable = false)
+    private Long couponAmountCent = 0L;
+
+    private Long groupBuyId;
+
+    @Column(nullable = false, length = 24)
+    private String deliveryType = "PICKUP";
+
+    private Long pickupPointId;
+    @Column(length = 80)
+    private String pickupPointName;
+    @Column(length = 255)
+    private String pickupAddress;
+    @Column(length = 80)
+    private String receiverName;
+    @Column(length = 32)
+    private String receiverPhone;
+    @Column(length = 255)
+    private String deliveryAddress;
+    private Long leaderId;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

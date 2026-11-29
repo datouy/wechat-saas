@@ -3,7 +3,6 @@ package com.linlituan.saas.wechat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linlituan.saas.common.ApiException;
-import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -16,30 +15,33 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 
 @Service
 public class WechatGateway {
-    private final Environment environment;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    private final Map<String, Object> accessTokenCache = new ConcurrentHashMap<>();
+    private final TenantWechatConfigService tenantConfigs;
+    private final WechatTokenStore tokenStore;
 
-    public WechatGateway(Environment environment, ObjectMapper objectMapper) {
-        this.environment = environment;
+    public WechatGateway(TenantWechatConfigService tenantConfigs, ObjectMapper objectMapper,
+                         WechatTokenStore tokenStore) {
+        this.tenantConfigs = tenantConfigs;
         this.objectMapper = objectMapper;
+        this.tokenStore = tokenStore;
     }
 
-    public boolean isMock() {
-        return environment.getProperty("app.wechat.mock", Boolean.class, true);
+    public boolean isMock(Long tenantId) {
+        return tenantConfigs.runtime(tenantId).mock();
     }
 
-    public CodeSession code2Session(String code) {
-        if (isMock()) {
+    public CodeSession code2Session(Long tenantId, String code) {
+        if (isMock(tenantId)) {
             return new CodeSession("mock_" + sha256(code).substring(0, 20), "", true);
         }
-        String appId = environment.getProperty("app.wechat.app-id", "");
-        String secret = environment.getProperty("app.wechat.app-secret", "");
+        TenantWechatConfigService.RuntimeConfig config = tenantConfigs.runtime(tenantId);
+        String appId = config.appId() == null ? "" : config.appId();
+        String secret = config.appSecret() == null ? "" : config.appSecret();
         if (appId.isBlank() || secret.isBlank()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "WECHAT_CONFIG", "微信登录配置不完整");
         }
@@ -52,14 +54,15 @@ public class WechatGateway {
         return new CodeSession(result.path("openid").asText(), result.path("unionid").asText(""), false);
     }
 
-    public Map<String, Object> sendSubscribeMessage(String openid, String templateId, String page, Map<String, Object> data) {
-        if (isMock()) {
+    public Map<String, Object> sendSubscribeMessage(Long tenantId, String openid, String templateId,
+                                                    String page, Map<String, Object> data) {
+        if (isMock(tenantId)) {
             return Map.of("errcode", 0, "errmsg", "ok", "mock", true);
         }
         if (openid == null || openid.isBlank() || templateId == null || templateId.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WECHAT_SUBSCRIBE", "缺少 openid 或模板 ID");
         }
-        String token = accessToken();
+        String token = accessToken(tenantId);
         Map<String, Object> body = new java.util.LinkedHashMap<>();
         body.put("touser", openid);
         body.put("template_id", templateId);
@@ -83,20 +86,42 @@ public class WechatGateway {
         }
     }
 
-    private String accessToken() {
-        if (accessTokenCache.containsKey("token") && System.currentTimeMillis() < (long) accessTokenCache.get("expiresAt")) {
-            return String.valueOf(accessTokenCache.get("token"));
+    private String accessToken(Long tenantId) {
+        String cached = tokenStore.get(tenantId);
+        if (cached != null && !cached.isBlank()) return cached;
+        String owner = UUID.randomUUID().toString();
+        boolean locked = tokenStore.tryLock(tenantId, owner, Duration.ofSeconds(15));
+        if (!locked) {
+            for (int i = 0; i < 30; i++) {
+                try {
+                    Thread.sleep(100);
+                    cached = tokenStore.get(tenantId);
+                    if (cached != null && !cached.isBlank()) return cached;
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_TOKEN", "获取微信 access_token 超时");
         }
-        String appId = environment.getProperty("app.wechat.app-id", "");
-        String secret = environment.getProperty("app.wechat.app-secret", "");
-        JsonNode result = getJson("https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid="
-                + encode(appId) + "&secret=" + encode(secret));
-        if (!result.hasNonNull("access_token")) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_TOKEN", "获取微信 access_token 失败");
+        try {
+            cached = tokenStore.get(tenantId);
+            if (cached != null && !cached.isBlank()) return cached;
+            TenantWechatConfigService.RuntimeConfig config = tenantConfigs.runtime(tenantId);
+            String appId = config.appId() == null ? "" : config.appId();
+            String secret = config.appSecret() == null ? "" : config.appSecret();
+            JsonNode result = getJson("https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid="
+                    + encode(appId) + "&secret=" + encode(secret));
+            if (!result.hasNonNull("access_token")) {
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_TOKEN", "获取微信 access_token 失败");
+            }
+            String token = result.path("access_token").asText();
+            long expiresIn = Math.max(120, result.path("expires_in").asLong(7000) - 60);
+            tokenStore.put(tenantId, token, Duration.ofSeconds(expiresIn));
+            return token;
+        } finally {
+            tokenStore.unlock(tenantId, owner);
         }
-        accessTokenCache.put("token", result.path("access_token").asText());
-        accessTokenCache.put("expiresAt", System.currentTimeMillis() + (result.path("expires_in").asLong(7000) - 60) * 1000);
-        return result.path("access_token").asText();
     }
 
     private JsonNode getJson(String url) {

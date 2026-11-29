@@ -100,7 +100,7 @@ public class ProductService {
 
     @Transactional
     public InventoryAdjustment undo(Long tenantId, Long adjustmentId) {
-        InventoryAdjustment original = adjustments.findByIdAndTenantId(adjustmentId, tenantId)
+        InventoryAdjustment original = adjustments.findByIdAndTenantIdForUpdate(adjustmentId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "库存调整记录不存在"));
         if (original.getUndoneAt() != null || original.getReversedAdjustmentId() != null) {
             throw new ApiException(HttpStatus.CONFLICT, "ALREADY_UNDONE", "该库存调整已经撤销");

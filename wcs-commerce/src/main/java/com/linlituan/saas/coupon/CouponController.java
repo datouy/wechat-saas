@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/coupons")
+@RequestMapping("/api/admin/coupons")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
 public class CouponController {
     private final CouponService service;

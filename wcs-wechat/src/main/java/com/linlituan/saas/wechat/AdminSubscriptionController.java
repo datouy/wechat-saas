@@ -20,7 +20,7 @@ public class AdminSubscriptionController {
     @GetMapping
     public ApiResponse<Object> view() {
         Long tenantId = TenantContext.require().tenantId();
-        return ApiResponse.ok(java.util.Map.of("templates", service.templates(), "outbox", service.outbox(tenantId)));
+        return ApiResponse.ok(java.util.Map.of("templates", service.templates(tenantId), "outbox", service.outbox(tenantId)));
     }
 
     @PostMapping("/test")

@@ -2,12 +2,14 @@ package com.linlituan.saas.coupon;
 
 import com.linlituan.saas.common.ApiResponse;
 import com.linlituan.saas.security.TenantContext;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/wx/coupons")
+@RequestMapping("/api/member/coupons")
+@PreAuthorize("hasRole('MEMBER')")
 public class MemberCouponController {
     private final CouponService service;
 

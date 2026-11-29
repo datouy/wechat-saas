@@ -12,7 +12,9 @@ public final class MemberOrderDtos {
     public record ItemRequest(Long productId, @Min(value = 1, message = "商品数量至少为 1") int quantity) {
     }
 
-    public record CreateRequest(@NotEmpty(message = "订单商品不能为空") List<ItemRequest> items, String remark) {
+    public record CreateRequest(@NotEmpty(message = "订单商品不能为空") List<ItemRequest> items,
+                                String remark, Long couponId, Long groupBuyId,
+                                String deliveryType, Long pickupPointId, Long addressId) {
     }
 }
 

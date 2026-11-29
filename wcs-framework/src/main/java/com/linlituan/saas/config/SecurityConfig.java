@@ -3,6 +3,8 @@ package com.linlituan.saas.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linlituan.saas.common.ApiResponse;
 import com.linlituan.saas.security.JwtAuthenticationFilter;
+import com.linlituan.saas.security.TenantAccessFilter;
+import com.linlituan.saas.security.PrincipalAccessFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -33,21 +35,25 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JwtAuthenticationFilter jwtFilter,
+                                                   TenantAccessFilter tenantAccessFilter,
+                                                   PrincipalAccessFilter principalAccessFilter,
                                                    ObjectMapper objectMapper) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/wx/login", "/api/wx/pay/notify").permitAll()
-                        .requestMatchers("/actuator/health", "/actuator/info", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/wx/login", "/api/wx/pay/notify", "/api/wx/refund/notify").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(handler -> handler.authenticationEntryPoint((request, response, ex) -> {
                     response.setStatus(401);
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write(objectMapper.writeValueAsString(ApiResponse.error("UNAUTHORIZED", "未登录或登录已过期")));
                 }))
-                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(tenantAccessFilter, JwtAuthenticationFilter.class)
+                .addFilterAfter(principalAccessFilter, TenantAccessFilter.class);
         return http.build();
     }
 

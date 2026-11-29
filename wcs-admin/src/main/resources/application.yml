@@ -25,8 +25,15 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  data:
+    redis:
+      repositories:
+        enabled: false
 
 management:
+  health:
+    redis:
+      enabled: ${APP_REDIS_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -37,11 +44,22 @@ management:
         enabled: true
 
 app:
+  bootstrap:
+    enabled: false
   tenant:
     default-code: t-default
   jwt:
     secret: dev-only-change-this-secret-please-change-now
     expiration-hours: 12
+  security:
+    secret-encryption-key: dev-only-secret-encryption-key-change-me-now
+  redis:
+    enabled: false
+  outbox:
+    poll-ms: 15000
+  refund:
+    poll-ms: 60000
+    initial-delay-ms: 60000
   cors:
     allowed-origins: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174
   seed:
@@ -58,7 +76,9 @@ app:
     public-key: ""
     public-key-id: ""
     notify-url: ""
+    refund-notify-url: ""
     payment-enabled: false
+    real-payment-enabled: false
     subscribe-templates: "{}"
 
 springdoc:

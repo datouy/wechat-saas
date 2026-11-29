@@ -1,38 +1,53 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '../store/auth'
 
 interface CommandItem {
   label: string
   path: string
   hint: string
+  ownerOnly?: boolean
 }
 
 const router = useRouter()
+const auth = useAuthStore()
 const open = ref(false)
 const query = ref('')
 const active = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
 
-const items: CommandItem[] = [
+const adminItems: CommandItem[] = [
   { label: '今天', path: '/dashboard', hint: '经营总览' },
   { label: '商品', path: '/products', hint: '商品与库存' },
   { label: '订单', path: '/orders', hint: '订单履约' },
   { label: '客户', path: '/members', hint: '会员与积分' },
+  { label: '员工账号', path: '/users', hint: '角色、账号和密码重置', ownerOnly: true },
   { label: '设置', path: '/settings', hint: '门店与安全' },
+  { label: '账号安全', path: '/account', hint: '修改当前登录密码' },
   { label: '审计', path: '/audit', hint: '操作留痕' },
   { label: '优惠券', path: '/coupons', hint: '满减与领取' },
   { label: '团购', path: '/group-buys', hint: '成团活动' },
+  { label: '社区运营', path: '/community', hint: '自提点、团长、配送与售后' },
   { label: '问卷', path: '/forms', hint: '表单与统计' },
   { label: '预约', path: '/appointments', hint: '服务与时段' },
   { label: '微信能力', path: '/wechat', hint: '登录支付订阅' },
   { label: '退出登录', path: '/login', hint: '会话' }
 ]
 
+const platformItems: CommandItem[] = [
+  { label: '租户管理', path: '/platform/tenants', hint: '创建、启停与到期控制' },
+  { label: '账号安全', path: '/account', hint: '修改当前登录密码' },
+  { label: '退出登录', path: '/login', hint: '会话' }
+]
+
+const items = computed(() => auth.user?.role === 'PLATFORM_ADMIN' ? platformItems : adminItems)
+
 const filtered = computed(() => {
   const keyword = query.value.trim().toLowerCase()
-  if (!keyword) return items
-  return items.filter(item => item.label.toLowerCase().includes(keyword) || item.hint.toLowerCase().includes(keyword))
+  const visible = items.value.filter(item => !('ownerOnly' in item) || !item.ownerOnly || auth.user?.role === 'OWNER')
+  if (!keyword) return visible
+  return visible.filter(item => item.label.toLowerCase().includes(keyword) || item.hint.toLowerCase().includes(keyword))
 })
 
 function show() {
@@ -51,7 +66,7 @@ function navigate(item?: CommandItem) {
   if (!target) return
   hide()
   if (target.path === '/login') {
-    localStorage.clear()
+    auth.logout()
   }
   router.push(target.path)
 }

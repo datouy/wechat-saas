@@ -77,7 +77,8 @@ public class AppointmentService {
 
     @Transactional
     public Appointment book(Long tenantId, Long serviceId, Long memberId, AppointmentDtos.BookRequest request) {
-        AppointmentServiceEntity service = getService(tenantId, serviceId);
+        AppointmentServiceEntity service = services.findByIdAndTenantIdForUpdate(serviceId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "服务不存在"));
         if (!Boolean.TRUE.equals(service.getEnabled())) {
             throw new ApiException(HttpStatus.CONFLICT, "SERVICE_DISABLED", "服务不可预约");
         }

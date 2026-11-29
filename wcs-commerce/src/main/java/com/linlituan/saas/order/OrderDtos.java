@@ -17,8 +17,12 @@ public final class OrderDtos {
 
     public record OrderView(Long id, String orderNo, String status, String paymentMode,
                             Long goodsAmountCent, Long payAmountCent, Long refundedAmountCent,
+                            Long refundProcessingAmountCent,
                             String memberName, String logisticsCompany, String logisticsNo,
-                            Instant createdAt, Instant deliveredAt, Instant completedAt) {
+                            Instant createdAt, Instant deliveredAt, Instant completedAt,
+                            Long couponAmountCent, String deliveryType, Long pickupPointId,
+                            String pickupPointName, String pickupAddress, String receiverName,
+                            String receiverPhone, String deliveryAddress) {
     }
 
     public record ItemView(Long productId, String productName, Long unitPriceCent,

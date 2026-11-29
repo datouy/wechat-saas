@@ -2,13 +2,15 @@ package com.linlituan.saas.appointment;
 
 import com.linlituan.saas.common.ApiResponse;
 import com.linlituan.saas.security.TenantContext;
+import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/wx")
+@RequestMapping("/api/member")
+@PreAuthorize("hasRole('MEMBER')")
 public class MemberAppointmentController {
     private final AppointmentService service;
 

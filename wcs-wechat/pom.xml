@@ -8,6 +8,7 @@
     <dependency><groupId>com.linlituan</groupId><artifactId>wcs-system</artifactId><version>2.0.0</version></dependency>
     <dependency><groupId>com.linlituan</groupId><artifactId>wcs-framework</artifactId><version>2.0.0</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-redis</artifactId></dependency>
     <dependency><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId><optional>true</optional></dependency>
   </dependencies>
 </project>

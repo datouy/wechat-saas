@@ -6,7 +6,6 @@ import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
-import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,28 +17,29 @@ import java.util.Map;
 
 @Service
 public class WechatSubscriptionService {
-    private final Environment environment;
     private final ObjectMapper objectMapper;
     private final WechatGateway gateway;
     private final MemberRepository members;
     private final SubscriptionAuthorizationRepository authorizations;
     private final NotificationOutboxRepository outbox;
     private final AuditService audit;
+    private final TenantWechatConfigService tenantConfigs;
 
-    public WechatSubscriptionService(Environment environment, ObjectMapper objectMapper, WechatGateway gateway,
+    public WechatSubscriptionService(ObjectMapper objectMapper, WechatGateway gateway,
                                      MemberRepository members, SubscriptionAuthorizationRepository authorizations,
-                                     NotificationOutboxRepository outbox, AuditService audit) {
-        this.environment = environment;
+                                     NotificationOutboxRepository outbox, AuditService audit,
+                                     TenantWechatConfigService tenantConfigs) {
         this.objectMapper = objectMapper;
         this.gateway = gateway;
         this.members = members;
         this.authorizations = authorizations;
         this.outbox = outbox;
         this.audit = audit;
+        this.tenantConfigs = tenantConfigs;
     }
 
     public WechatDtos.SubscriptionView view(Long tenantId, Long memberId) {
-        Map<String, Map<String, Object>> templates = templates();
+        Map<String, Map<String, Object>> templates = templates(tenantId);
         List<WechatDtos.SubscriptionEvent> events = new ArrayList<>();
         templates.forEach((event, config) -> {
             String templateId = String.valueOf(config.getOrDefault("templateId", ""));
@@ -81,9 +81,9 @@ public class WechatSubscriptionService {
         item.setStatus("QUEUED");
         outbox.save(item);
         try {
-            gateway.sendSubscribeMessage(member.getOpenid(), item.getTemplateId(), item.getPage(),
+            gateway.sendSubscribeMessage(tenantId, member.getOpenid(), item.getTemplateId(), item.getPage(),
                     request.data() == null ? Map.of() : request.data());
-            item.setStatus(gateway.isMock() ? "MOCKED" : "SENT");
+            item.setStatus(gateway.isMock(tenantId) ? "MOCKED" : "SENT");
             item.setSentAt(Instant.now());
             item.setAttempts(1);
         } catch (Exception ex) {
@@ -101,8 +101,8 @@ public class WechatSubscriptionService {
         return outbox.findTop50ByTenantIdOrderByCreatedAtDesc(tenantId);
     }
 
-    public Map<String, Map<String, Object>> templates() {
-        String raw = environment.getProperty("app.wechat.subscribe-templates", "{}");
+    public Map<String, Map<String, Object>> templates(Long tenantId) {
+        String raw = tenantConfigs.runtime(tenantId).subscribeTemplatesJson();
         try { return objectMapper.readValue(raw, new TypeReference<>() {}); }
         catch (Exception ex) { return Map.of(); }
     }

@@ -8,13 +8,29 @@ const data = ref<SubscriptionAdminData | null>(null)
 const loading = ref(true)
 const error = ref('')
 const form = reactive({ memberId: 1, templateId: 'tmpl-order-paid', page: 'pages/orders/orders' })
+const configForm = reactive({
+  appId: '', appSecret: '', mchId: '', apiV3Key: '', privateKey: '', serialNo: '',
+  publicKey: '', publicKeyId: '', notifyUrl: '', mock: true, paymentEnabled: false,
+  subscribeTemplatesJson: '{}'
+})
 
 function time(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-' }
 
 async function load() {
   loading.value = true
   error.value = ''
-  try { data.value = await api.subscriptionAdmin() }
+  try {
+    const [subscription, config] = await Promise.all([api.subscriptionAdmin(), api.wechatConfig()])
+    data.value = subscription
+    configForm.appId = String(config.appId || '')
+    configForm.mchId = String(config.mchId || '')
+    configForm.serialNo = String(config.serialNo || '')
+    configForm.publicKeyId = String(config.publicKeyId || '')
+    configForm.notifyUrl = String(config.notifyUrl || '')
+    configForm.mock = Boolean(config.mock)
+    configForm.paymentEnabled = Boolean(config.paymentEnabled)
+    configForm.subscribeTemplatesJson = String(config.subscribeTemplatesJson || '{}')
+  }
   catch (err) { error.value = err instanceof Error ? err.message : '微信配置加载失败' }
   finally { loading.value = false }
 }
@@ -27,13 +43,38 @@ async function test() {
   } catch (err) { ElMessage.error(err instanceof Error ? err.message : '发送失败') }
 }
 
+async function saveConfig() {
+  try {
+    await api.updateWechatConfig({
+      appId: configForm.appId,
+      appSecret: configForm.appSecret || null,
+      mchId: configForm.mchId,
+      apiV3Key: configForm.apiV3Key || null,
+      privateKey: configForm.privateKey || null,
+      serialNo: configForm.serialNo,
+      publicKey: configForm.publicKey || null,
+      publicKeyId: configForm.publicKeyId,
+      notifyUrl: configForm.notifyUrl,
+      mock: configForm.mock,
+      paymentEnabled: configForm.paymentEnabled,
+      subscribeTemplatesJson: configForm.subscribeTemplatesJson
+    })
+    configForm.appSecret = ''
+    configForm.apiV3Key = ''
+    configForm.privateKey = ''
+    configForm.publicKey = ''
+    ElMessage.success('租户微信配置已加密保存')
+    await load()
+  } catch (err) { ElMessage.error(err instanceof Error ? err.message : '保存失败') }
+}
+
 onMounted(load)
 </script>
 
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">WECHAT</p><h2>微信能力</h2><p>登录、订阅消息与支付配置入口；本地默认 mock。</p></div>
+      <div><p class="eyebrow">WECHAT</p><h2>微信能力</h2><p>租户级登录、订阅消息与微信支付配置；未配置商户凭据时继续使用 Mock。</p></div>
       <span class="online-pill"><i></i> Java + WeChat Gateway</span>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>
@@ -47,14 +88,32 @@ onMounted(load)
         </article>
         <article class="glass-card panel-card" v-tilt>
           <p class="eyebrow">PAYMENT</p><h3>微信支付</h3>
-          <p class="muted-copy">默认 mock 完成支付；生产需配置 AppID、商户号、APIv3 密钥、商户私钥和回调地址。</p>
-          <div class="soft-note">接口：POST /api/wx/orders/{id}/pay</div>
+          <p class="muted-copy">开启真实支付后，小程序通过微信 JSAPI 支付，服务端验签回调并幂等更新订单；退款由微信异步结果确认。</p>
+          <div class="soft-note">租户支付开关与全局 APP_WECHAT_REAL_PAYMENT_ENABLED 必须同时开启。</div>
         </article>
         <article class="glass-card panel-card" v-tilt>
           <p class="eyebrow">TEMPLATES</p><h3>订阅模板</h3>
           <p class="muted-copy">当前已配置 {{ Object.keys(data?.templates || {}).length }} 个事件模板。</p>
-          <div class="soft-note">通过 APP_WECHAT_SUBSCRIBE_TEMPLATES 注入 JSON</div>
+          <div class="soft-note">订阅模板按租户加密保存</div>
         </article>
+      </section>
+
+      <section class="glass-card panel-card" v-tilt>
+        <div class="panel-heading"><div><p class="eyebrow">TENANT CONFIG</p><h3>租户级微信配置</h3></div></div>
+        <div class="test-grid">
+          <el-input v-model="configForm.appId" placeholder="AppID" />
+          <el-input v-model="configForm.appSecret" type="password" show-password placeholder="AppSecret（留空不修改）" />
+          <el-input v-model="configForm.mchId" placeholder="商户号" />
+          <el-input v-model="configForm.apiV3Key" type="password" show-password placeholder="APIv3 Key（留空不修改）" />
+          <el-input v-model="configForm.serialNo" placeholder="商户证书序列号" />
+          <el-input v-model="configForm.privateKey" type="textarea" :rows="3" placeholder="商户私钥 PEM（留空不修改）" />
+          <el-input v-model="configForm.publicKey" type="textarea" :rows="3" placeholder="微信支付公钥 PEM（留空不修改）" />
+          <el-input v-model="configForm.publicKeyId" placeholder="微信支付公钥 ID / 回调证书序列号" />
+          <el-input v-model="configForm.notifyUrl" placeholder="https://域名/api/wx/pay/notify" />
+          <div class="switch-line"><el-switch v-model="configForm.mock" active-text="Mock 支付" inactive-text="真实支付" /><el-switch v-model="configForm.paymentEnabled" active-text="允许支付" inactive-text="暂停支付" /></div>
+          <button type="button" class="button primary" @click="saveConfig">保存配置</button>
+        </div>
+        <el-input v-model="configForm.subscribeTemplatesJson" type="textarea" :rows="4" placeholder="订阅模板 JSON" />
       </section>
 
       <section class="glass-card panel-card" v-tilt>
@@ -82,7 +141,10 @@ onMounted(load)
 </template>
 
 <style scoped>
-.test-row { display: grid; grid-template-columns: 120px 1fr 1fr auto; gap: 10px; align-items: center; }
+.test-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: center; margin-bottom: 12px; }
+.test-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.switch-line { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 @media (max-width: 800px) { .test-row { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { .test-grid { grid-template-columns: 1fr; } }
 </style>
 

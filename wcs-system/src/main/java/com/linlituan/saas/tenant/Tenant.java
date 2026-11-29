@@ -33,6 +33,9 @@ public class Tenant {
     @Column(nullable = false, length = 24)
     private String status = "ACTIVE";
 
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

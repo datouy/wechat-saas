@@ -2,12 +2,13 @@
 import { useAuthStore } from '../store/auth'
 
 const auth = useAuthStore()
+const devDocs = import.meta.env.DEV
 </script>
 
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">WORKSPACE</p><h2>门店设置</h2><p>当前租户、运行环境与后续安全配置入口。</p></div>
+      <div><p class="eyebrow">WORKSPACE</p><h2>门店设置</h2><p>当前租户、账号安全和运行环境入口。</p></div>
     </section>
     <section class="settings-grid">
       <article class="glass-card panel-card" v-tilt>
@@ -23,12 +24,13 @@ const auth = useAuthStore()
         <p class="eyebrow">API & SECURITY</p>
         <h3>Java + MySQL 底座</h3>
         <p class="muted-copy">管理端通过 JWT 访问 Spring Boot API；租户身份来自登录令牌，不在前端自行拼接 tenantId。</p>
-        <div class="soft-note">OpenAPI：<a href="http://127.0.0.1:8080/swagger-ui.html" target="_blank" rel="noreferrer">/swagger-ui.html</a></div>
+        <div v-if="devDocs" class="soft-note">OpenAPI：<a href="/swagger-ui.html" target="_blank" rel="noreferrer">/swagger-ui.html</a></div>
+        <div v-else class="soft-note">生产环境已关闭 OpenAPI 文档。</div>
       </article>
       <article class="glass-card panel-card" v-tilt>
-        <p class="eyebrow">NEXT</p>
-        <h3>待接入能力</h3>
-        <ul class="plain-list"><li>商品新增/编辑与库存调整</li><li>订单发货、退款与线下收款确认</li><li>微信登录、订阅消息与真实支付</li><li>审计日志与灾备演练</li></ul>
+        <p class="eyebrow">SECURITY</p>
+        <h3>常用安全入口</h3>
+        <ul class="plain-list"><li><router-link to="/account">修改当前账号密码</router-link></li><li v-if="auth.user?.role === 'OWNER'"><router-link to="/users">管理员工账号与角色</router-link></li><li>真实支付与证书配置位于“微信能力”</li><li>租户启停与到期由平台控制台管理</li></ul>
       </article>
     </section>
   </div>

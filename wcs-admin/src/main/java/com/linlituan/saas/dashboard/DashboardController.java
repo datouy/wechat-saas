@@ -11,14 +11,18 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @RestController
-@RequestMapping("/api/dashboard")
+@RequestMapping("/api/admin/dashboard")
+@PreAuthorize("hasAnyRole('OWNER','MANAGER')")
 public class DashboardController {
     private final OrderRepository orders;
     private final MemberRepository members;
@@ -35,10 +39,14 @@ public class DashboardController {
         Long tenantId = TenantContext.require().tenantId();
         Instant startOfDay = LocalDate.now(ZoneId.of("Asia/Shanghai"))
                 .atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant();
-        List<OrderRow> recent = orders.findByTenantIdOrderByCreatedAtDesc(tenantId, PageRequest.of(0, 6))
-                .stream()
-                .map(this::toRow)
-                .toList();
+        List<Order> recentOrders = orders.findByTenantIdOrderByCreatedAtDesc(
+                tenantId, PageRequest.of(0, 6)).getContent();
+        Map<Long, String> memberNames = recentOrders.isEmpty() ? Map.of()
+                : members.findByIdInAndTenantId(
+                        recentOrders.stream().map(Order::getMemberId).collect(Collectors.toSet()), tenantId).stream()
+                .collect(Collectors.toMap(Member::getId, Member::getNickname));
+        List<OrderRow> recent = recentOrders.stream()
+                .map(order -> toRow(order, memberNames.getOrDefault(order.getMemberId(), "未知会员"))).toList();
         return ApiResponse.ok(new DashboardView(
                 orders.countByTenantIdAndCreatedAtAfter(tenantId, startOfDay),
                 orders.sumPaidSince(tenantId, startOfDay),
@@ -49,8 +57,7 @@ public class DashboardController {
         ));
     }
 
-    private OrderRow toRow(Order order) {
-        String memberName = members.findById(order.getMemberId()).map(Member::getNickname).orElse("未知会员");
+    private OrderRow toRow(Order order, String memberName) {
         return new OrderRow(order.getId(), order.getOrderNo(), order.getStatus(),
                 order.getPayAmountCent(), memberName, order.getCreatedAt());
     }

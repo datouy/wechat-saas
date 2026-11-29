@@ -4,6 +4,7 @@ import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.product.Product;
 import com.linlituan.saas.product.ProductRepository;
+import com.linlituan.saas.order.GroupBuyPricingPort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 @Service
-public class GroupBuyService {
+public class GroupBuyService implements GroupBuyPricingPort {
     private final GroupBuyRepository groups;
     private final GroupBuyParticipantRepository participants;
     private final ProductRepository products;
@@ -61,7 +62,18 @@ public class GroupBuyService {
         List<GroupBuy> list = status == null || status.isBlank()
                 ? groups.findByTenantIdOrderByCreatedAtDesc(tenantId)
                 : groups.findByTenantIdAndStatusOrderByCreatedAtDesc(tenantId, status.toUpperCase());
-        return list.stream().map(this::toView).toList();
+        if (list.isEmpty()) return List.of();
+        java.util.Map<Long, Product> productMap = products.findByIdInAndTenantId(
+                        list.stream().map(GroupBuy::getProductId).collect(java.util.stream.Collectors.toSet()), tenantId)
+                .stream().collect(java.util.stream.Collectors.toMap(Product::getId,
+                        java.util.function.Function.identity()));
+        java.util.Map<Long, Long> joinedMap = participants.countGrouped(
+                        list.stream().map(GroupBuy::getId).toList()).stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        GroupBuyParticipantRepository.GroupBuyCount::getGroupBuyId,
+                        GroupBuyParticipantRepository.GroupBuyCount::getTotal));
+        return list.stream().map(group -> toView(group, productMap.get(group.getProductId()),
+                joinedMap.getOrDefault(group.getId(), 0L))).toList();
     }
 
     public GroupBuyDtos.View get(Long tenantId, Long id) {
@@ -147,10 +159,41 @@ public class GroupBuyService {
     private GroupBuyDtos.View toView(GroupBuy group) {
         Product product = products.findByIdAndTenantId(group.getProductId(), group.getTenantId()).orElse(null);
         long joined = participants.countByGroupBuyId(group.getId());
+        return toView(group, product, joined);
+    }
+
+    private GroupBuyDtos.View toView(GroupBuy group, Product product, long joined) {
         return new GroupBuyDtos.View(group.getId(), group.getProductId(), product == null ? "" : product.getName(),
                 group.getTitle(), group.getGroupPriceCent(), group.getMinParticipants(), group.getMaxParticipants(),
                 group.getStatus(), group.getStartAt(), group.getEndAt(), group.getSuccessAt(),
                 joined, Math.max(0, group.getMinParticipants() - joined), group.getCreatedAt());
+    }
+
+    @Override
+    @Transactional
+    public Quote quote(Long tenantId, Long groupBuyId, Long memberId, Long productId) {
+        GroupBuy group = groups.findByIdAndTenantIdForUpdate(groupBuyId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
+        if (java.util.Set.of("CANCELLED", "CLOSED").contains(group.getStatus())
+                || !group.getEndAt().isAfter(Instant.now())) {
+            throw new ApiException(HttpStatus.CONFLICT, "GROUP_CLOSED", "团购活动已结束");
+        }
+        if (!group.getProductId().equals(productId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_PRODUCT", "团购商品与订单商品不一致");
+        }
+        participants.findByGroupBuyIdAndMemberId(groupBuyId, memberId)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团购"));
+        return new Quote(group.getId(), group.getProductId(), group.getGroupPriceCent());
+    }
+
+    @Override
+    public void attachOrder(Long tenantId, Long groupBuyId, Long memberId, Long orderId) {
+        GroupBuy group = groups.findByIdAndTenantId(groupBuyId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
+        GroupBuyParticipant participant = participants.findByGroupBuyIdAndMemberId(group.getId(), memberId)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团购"));
+        participant.setOrderId(orderId);
+        participants.save(participant);
     }
 }
 

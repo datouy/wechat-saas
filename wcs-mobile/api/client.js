@@ -32,58 +32,122 @@ function request(path, options = {}) {
   })
 }
 
+export function newIdempotencyKey(prefix = 'order') {
+  return prefix + '-' + Date.now() + '-' + Math.random().toString(16).slice(2)
+}
+
 export const api = {
-  wxLogin(code) {
+  wxLogin(code, tenantCode) {
     return request('/wx/login', {
       method: 'POST',
-      header: { 'X-Tenant-Id': 't-default' },
+      header: { 'X-Tenant-Id': tenantCode },
       data: { code }
     })
   },
+  products(params = {}) {
+    const query = new URLSearchParams({ page: String(params.page || 1), size: String(params.size || 20) })
+    if (params.keyword) query.set('keyword', params.keyword)
+    return request('/member/products?' + query.toString())
+  },
+  product(id) {
+    return request('/member/products/' + id)
+  },
   coupons() {
-    return request('/wx/coupons')
+    return request('/member/coupons')
   },
   couponTemplates() {
-    return request('/wx/coupons/templates')
+    return request('/member/coupons/templates')
   },
   claimCoupon(id) {
-    return request('/wx/coupons/claim/' + id, { method: 'POST', data: {} })
+    return request('/member/coupons/claim/' + id, { method: 'POST', data: {} })
   },
   groupBuys() {
-    return request('/wx/group-buys')
+    return request('/member/group-buys')
   },
   joinGroupBuy(id) {
-    return request('/wx/group-buys/' + id + '/join', { method: 'POST', data: {} })
+    return request('/member/group-buys/' + id + '/join', { method: 'POST', data: {} })
   },
   subscriptions() {
-    return request('/wx/subscriptions')
+    return request('/member/subscriptions')
   },
   authorizeSubscription(decisions) {
-    return request('/wx/subscriptions/authorize', { method: 'POST', data: { decisions } })
+    return request('/member/subscriptions/authorize', { method: 'POST', data: { decisions } })
   },
   appointmentServices() {
-    return request('/wx/appointment-services')
+    return request('/member/appointment-services')
   },
-  payOrder(id) {
-    return request('/wx/orders/' + id + '/pay', { method: 'POST', data: {} })
+  appointmentSlots(serviceId, date) {
+    const query = new URLSearchParams({ serviceId: String(serviceId), date })
+    return request('/member/appointment-slots?' + query.toString())
   },
-  login(tenantCode, username, password) {
-    return request('/auth/login', {
+  appointments() {
+    return request('/member/appointments')
+  },
+  bookAppointment(payload) {
+    return request('/member/appointments', { method: 'POST', data: payload })
+  },
+  cancelAppointment(id) {
+    return request('/member/appointments/' + id + '/cancel', { method: 'POST', data: {} })
+  },
+  forms() {
+    return request('/member/forms')
+  },
+  form(id) {
+    return request('/member/forms/' + id)
+  },
+  submitForm(id, answers) {
+    return request('/member/forms/' + id + '/submit', { method: 'POST', data: { answers } })
+  },
+  pickupPoints() {
+    return request('/member/pickup-points')
+  },
+  addresses() {
+    return request('/member/addresses')
+  },
+  createAddress(payload) {
+    return request('/member/addresses', { method: 'POST', data: payload })
+  },
+  cart() {
+    return request('/member/cart')
+  },
+  addToCart(productId, quantity = 1) {
+    return request('/member/cart', { method: 'POST', data: { productId, quantity } })
+  },
+  updateCartItem(id, quantity) {
+    return request('/member/cart/' + id, { method: 'PUT', data: { quantity } })
+  },
+  removeCartItem(id) {
+    return request('/member/cart/' + id, { method: 'DELETE' })
+  },
+  clearCart() {
+    return request('/member/cart', { method: 'DELETE' })
+  },
+  createOrder(payload, idempotencyKey) {
+    return request('/member/orders', {
       method: 'POST',
-      data: { tenantCode, username, password }
+      data: payload,
+      header: { 'Idempotency-Key': idempotencyKey }
     })
   },
-  dashboard() {
-    return request('/dashboard')
-  },
-  products() {
-    return request('/products?page=1&size=100')
-  },
   orders() {
-    return request('/orders?page=1&size=100')
+    return request('/member/orders')
   },
-  members() {
-    return request('/members?page=1&size=100')
+  order(id) {
+    return request('/member/orders/' + id)
+  },
+  payOrder(id) {
+    return request('/member/payments/orders/' + id + '/pay', { method: 'POST', data: {} })
+  },
+  syncPayment(id) {
+    return request('/member/payments/orders/' + id + '/sync', { method: 'POST', data: {} })
+  },
+  afterSales() {
+    return request('/member/after-sales')
+  },
+  createAfterSale(payload) {
+    return request('/member/after-sales', { method: 'POST', data: payload })
+  },
+  cancelAfterSale(id) {
+    return request('/member/after-sales/' + id + '/cancel', { method: 'POST', data: {} })
   }
 }
-

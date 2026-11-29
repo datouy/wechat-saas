@@ -7,10 +7,11 @@ const router = useRouter()
 const auth = useAuthStore()
 const loading = ref(false)
 const error = ref('')
+const showDevHint = import.meta.env.DEV
 const form = reactive({
-  tenantCode: 't-default',
-  username: 'admin',
-  password: 'admin123'
+  tenantCode: showDevHint ? 't-default' : '',
+  username: showDevHint ? 'admin' : '',
+  password: showDevHint ? 'admin123' : ''
 })
 
 async function submit() {
@@ -18,7 +19,7 @@ async function submit() {
   error.value = ''
   try {
     await auth.login(form.tenantCode, form.username, form.password)
-    router.push('/dashboard')
+    router.replace(auth.user?.role === 'PLATFORM_ADMIN' ? '/platform/tenants' : '/dashboard')
   } catch (err) {
     error.value = err instanceof Error ? err.message : '登录失败'
   } finally {
@@ -53,7 +54,7 @@ async function submit() {
         <span>密码</span>
         <input v-model="form.password" type="password" autocomplete="current-password" required />
       </label>
-      <p class="login-hint">本地体验：t-default / admin / admin123</p>
+      <p v-if="showDevHint" class="login-hint">开发演示：t-default / admin / admin123<br />平台：t-platform / platform / platform123</p>
       <p v-if="error" class="form-error">{{ error }}</p>
       <button class="button primary full" type="submit" :disabled="loading">{{ loading ? '正在进入…' : '登录' }}</button>
     </form>

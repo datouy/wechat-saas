@@ -17,6 +17,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     long countByTenantIdAndCreatedAtAfter(Long tenantId, Instant after);
     long countByTenantIdAndStatus(Long tenantId, String status);
     Optional<Order> findByIdAndTenantId(Long id, Long tenantId);
+    Optional<Order> findByTenantIdAndIdempotencyKey(Long tenantId, String idempotencyKey);
     java.util.List<Order> findByTenantIdAndMemberIdOrderByCreatedAtDesc(Long tenantId, Long memberId);
     Optional<Order> findByOrderNo(String orderNo);
 

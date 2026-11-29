@@ -26,18 +26,23 @@ function logout() {
     <view class="eyebrow">MY NEIGHBORHOOD</view>
     <view class="page-title">我的</view>
     <view class="profile glass">
-      <view class="avatar">{{ user && user.displayName ? user.displayName.slice(0, 1) : '邻' }}</view>
+      <view class="avatar">{{ user && user.nickname ? user.nickname.slice(0, 1) : '邻' }}</view>
       <view class="profile-main">
-        <view class="profile-name">{{ user && user.displayName ? user.displayName : '邻里会员' }}</view>
+        <view class="profile-name">{{ user && user.nickname ? user.nickname : '邻里会员' }}</view>
         <view class="profile-role">{{ user && user.role ? user.role : '社区会员' }} · {{ tenant && tenant.name ? tenant.name : '邻里团' }}</view>
       </view>
     </view>
     <view class="menu glass">
       <view class="menu-row" @click="uni.switchTab({ url: '/pages/orders/orders' })"><text>我的订单</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/cart/cart' })"><text>购物车</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/coupons/coupons' })"><text>优惠券</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/appointments/appointments' })"><text>预约服务</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/forms/forms' })"><text>问卷反馈</text><text>→</text></view>
+      <view class="menu-row" @click="uni.navigateTo({ url: '/pages/after-sales/after-sales' })"><text>售后服务</text><text>→</text></view>
       <view class="menu-row" @click="uni.switchTab({ url: '/pages/products/products' })"><text>社区好物</text><text>→</text></view>
       <view class="menu-row" @click="logout"><text class="danger">退出登录</text><text>↗</text></view>
     </view>
-    <view class="soft-note">当前为 Java + MySQL 后端联调版本；微信登录与真实支付将在后续接入。</view>
+    <view class="soft-note">当前使用模拟登录与模拟支付；商品、库存、优惠券、团购、自提和售后已进入交易闭环。</view>
   </view>
 </template>
 

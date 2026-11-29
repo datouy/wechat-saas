@@ -4,7 +4,9 @@ import { api } from '../../api/client'
 
 const loading = ref(false)
 const error = ref('')
-const manualCode = ref('mock-member-a')
+const manualLoginEnabled = import.meta.env.DEV || import.meta.env.VITE_ALLOW_MOCK_LOGIN === 'true'
+const manualCode = ref(manualLoginEnabled ? 'mock-member-a' : '')
+const tenantCode = ref(uni.getStorageSync('wechat_saas_tenant_code') || import.meta.env.VITE_DEFAULT_TENANT || '')
 
 function wechatLoginCode() {
   return new Promise(resolve => {
@@ -23,10 +25,12 @@ async function submit() {
     let code = await wechatLoginCode()
     if (!code) code = manualCode.value.trim()
     if (!code) throw new Error('未获取到微信登录 code')
-    const result = await api.wxLogin(code)
+    if (!tenantCode.value.trim()) throw new Error('请输入租户标识')
+    const result = await api.wxLogin(code, tenantCode.value.trim())
     uni.setStorageSync('wechat_saas_token', result.token)
     uni.setStorageSync('wechat_saas_user', result.member)
     uni.setStorageSync('wechat_saas_tenant', result.tenant)
+    uni.setStorageSync('wechat_saas_tenant_code', tenantCode.value.trim())
     uni.showToast({ title: result.mock ? '模拟微信登录成功' : '微信登录成功', icon: 'success' })
     setTimeout(() => uni.switchTab({ url: '/pages/index/index' }), 300)
   } catch (err) {
@@ -45,10 +49,14 @@ async function submit() {
     <view class="login-copy">微信授权后查看附近团购、订单、优惠券与会员权益。</view>
     <view class="form glass">
       <view class="field">
+        <text>租户标识</text>
+        <input v-model="tenantCode" placeholder="例如 t-default" />
+      </view>
+      <view v-if="manualLoginEnabled" class="field">
         <text>H5 联调 code</text>
         <input v-model="manualCode" placeholder="H5 环境填写 mock code" />
       </view>
-      <view class="hint">微信小程序会自动调用 uni.login；H5 使用上面的联调 code。</view>
+      <view class="hint">{{ manualLoginEnabled ? '微信小程序会自动调用 uni.login；当前开发环境可填写联调 code。' : '微信小程序会自动调用 uni.login。' }}</view>
       <view v-if="error" class="error-line">{{ error }}</view>
       <button class="primary-button" :disabled="loading" @click="submit">{{ loading ? '正在登录…' : '微信一键登录' }}</button>
     </view>

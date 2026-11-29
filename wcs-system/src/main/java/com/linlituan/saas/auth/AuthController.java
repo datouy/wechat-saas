@@ -1,12 +1,12 @@
 package com.linlituan.saas.auth;
 
 import com.linlituan.saas.common.ApiResponse;
-import com.linlituan.saas.security.TenantContext;
 import com.linlituan.saas.tenant.Tenant;
 import com.linlituan.saas.tenant.TenantRepository;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,8 +29,13 @@ public class AuthController {
 
     @GetMapping("/me")
     public ApiResponse<AuthDtos.UserView> me() {
-        TenantContext.Context context = TenantContext.require();
-        return ApiResponse.ok(new AuthDtos.UserView(context.userId(), context.username(), context.username(), context.role()));
+        return ApiResponse.ok(authService.currentUser());
+    }
+
+    @PutMapping("/password")
+    public ApiResponse<Void> changePassword(@Valid @RequestBody AuthDtos.ChangePasswordRequest request) {
+        authService.changePassword(request);
+        return ApiResponse.ok(null);
     }
 }
 

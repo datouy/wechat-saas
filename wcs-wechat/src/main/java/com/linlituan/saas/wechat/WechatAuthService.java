@@ -4,7 +4,7 @@ import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.security.JwtService;
 import com.linlituan.saas.tenant.Tenant;
-import com.linlituan.saas.tenant.TenantRepository;
+import com.linlituan.saas.tenant.TenantService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,23 +12,21 @@ import org.springframework.transaction.annotation.Transactional;
 public class WechatAuthService {
     private final WechatGateway gateway;
     private final MemberRepository members;
-    private final TenantRepository tenants;
     private final JwtService jwtService;
+    private final TenantService tenantService;
 
     public WechatAuthService(WechatGateway gateway, MemberRepository members,
-                             TenantRepository tenants, JwtService jwtService) {
+                             JwtService jwtService, TenantService tenantService) {
         this.gateway = gateway;
         this.members = members;
-        this.tenants = tenants;
         this.jwtService = jwtService;
+        this.tenantService = tenantService;
     }
 
     @Transactional
     public WechatDtos.LoginResponse login(String tenantCode, String code) {
-        Tenant tenant = tenants.findByCode(tenantCode)
-                .orElseThrow(() -> new com.linlituan.saas.common.ApiException(
-                        org.springframework.http.HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND", "租户不存在"));
-        WechatGateway.CodeSession session = gateway.code2Session(code);
+        Tenant tenant = tenantService.requireByCode(tenantCode);
+        WechatGateway.CodeSession session = gateway.code2Session(tenant.getId(), code);
         Member member = members.findByTenantIdAndOpenid(tenant.getId(), session.openid()).orElseGet(() -> {
             Member created = new Member();
             created.setTenantId(tenant.getId());
@@ -43,7 +41,8 @@ public class WechatAuthService {
         String token = jwtService.issueMember(member.getId(), tenant.getId(), member.getOpenid(), member.getNickname());
         return new WechatDtos.LoginResponse(token,
                 new WechatDtos.MemberView(member.getId(), member.getNickname(), mask(member.getOpenid())),
-                new WechatDtos.TenantView(tenant.getId(), tenant.getCode(), tenant.getName()), gateway.isMock());
+                new WechatDtos.TenantView(tenant.getId(), tenant.getCode(), tenant.getName()),
+                gateway.isMock(tenant.getId()));
     }
 
     private String mask(String openid) {

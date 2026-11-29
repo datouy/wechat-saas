@@ -7,12 +7,14 @@ import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.security.TenantContext;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/wx/orders")
+@RequestMapping("/api/member/orders")
+@PreAuthorize("hasRole('MEMBER')")
 public class MemberOrderController {
     private final OrderService service;
     private final OrderRepository orders;
@@ -28,17 +30,21 @@ public class MemberOrderController {
     }
 
     @PostMapping
-    public ApiResponse<OrderDtos.OrderView> create(@Valid @RequestBody MemberOrderDtos.CreateRequest request) {
+    public ApiResponse<OrderDtos.OrderView> create(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody MemberOrderDtos.CreateRequest request) {
         TenantContext.Context context = TenantContext.require();
-        Order order = service.createForMember(context.tenantId(), context.userId(), request);
+        Order order = service.createForMember(context.tenantId(), context.userId(), request, idempotencyKey);
         return ApiResponse.ok(toView(order));
     }
 
     @GetMapping
     public ApiResponse<List<OrderDtos.OrderView>> list() {
         TenantContext.Context context = TenantContext.require();
+        String memberName = members.findByIdAndTenantId(context.userId(), context.tenantId())
+                .map(Member::getNickname).orElse("会员");
         return ApiResponse.ok(orders.findByTenantIdAndMemberIdOrderByCreatedAtDesc(context.tenantId(), context.userId())
-                .stream().map(this::toView).toList());
+                .stream().map(order -> toView(order, memberName)).toList());
     }
 
     @GetMapping("/{id}")
@@ -51,15 +57,24 @@ public class MemberOrderController {
                 .map(item -> new OrderDtos.ItemView(item.getProductId(), item.getProductName(),
                         item.getUnitPriceCent(), item.getQuantity(), item.getSubtotalCent()))
                 .toList();
-        return ApiResponse.ok(new OrderDtos.OrderDetail(toView(order), itemViews, List.of()));
+        String memberName = members.findByIdAndTenantId(context.userId(), context.tenantId())
+                .map(Member::getNickname).orElse("会员");
+        return ApiResponse.ok(new OrderDtos.OrderDetail(toView(order, memberName), itemViews, List.of()));
     }
 
     private OrderDtos.OrderView toView(Order order) {
         String name = members.findById(order.getMemberId()).map(Member::getNickname).orElse("会员");
+        return toView(order, name);
+    }
+
+    private OrderDtos.OrderView toView(Order order, String name) {
         return new OrderDtos.OrderView(order.getId(), order.getOrderNo(), order.getStatus(), order.getPaymentMode(),
-                order.getGoodsAmountCent(), order.getPayAmountCent(), order.getRefundedAmountCent(), name,
-                order.getLogisticsCompany(), order.getLogisticsNo(), order.getCreatedAt(),
-                order.getDeliveredAt(), order.getCompletedAt());
+                order.getGoodsAmountCent(), order.getPayAmountCent(), order.getRefundedAmountCent(),
+                order.getRefundProcessingAmountCent(), name,
+                order.getLogisticsCompany(), order.getLogisticsNo(), order.getCreatedAt(), order.getDeliveredAt(),
+                order.getCompletedAt(), order.getCouponAmountCent(), order.getDeliveryType(), order.getPickupPointId(),
+                order.getPickupPointName(), order.getPickupAddress(), order.getReceiverName(),
+                order.getReceiverPhone(), order.getDeliveryAddress());
     }
 }
 

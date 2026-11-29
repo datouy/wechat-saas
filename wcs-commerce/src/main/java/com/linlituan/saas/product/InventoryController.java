@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/inventory-adjustments")
+@RequestMapping("/api/admin/inventory-adjustments")
 @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
 public class InventoryController {
     private final ProductService service;

@@ -16,6 +16,7 @@ const deliverForm = reactive({ company: '', trackingNo: '' })
 const refundDialog = ref(false)
 const refundTarget = ref<OrderPageRow | null>(null)
 const refundForm = reactive({ amountYuan: 0, reason: '' })
+const refundKey = ref('')
 
 const statuses = [
   { value: '', label: '全部' },
@@ -36,7 +37,7 @@ function time(value: string | null) {
 }
 
 function remaining(row: OrderPageRow) {
-  return Math.max(0, row.payAmountCent - (row.refundedAmountCent || 0))
+  return Math.max(0, row.payAmountCent - (row.refundedAmountCent || 0) - (row.refundProcessingAmountCent || 0))
 }
 
 async function load() {
@@ -116,6 +117,7 @@ function openRefund(row: OrderPageRow) {
   refundTarget.value = row
   refundForm.amountYuan = remaining(row) / 100
   refundForm.reason = '用户申请退款'
+  refundKey.value = 'refund-' + row.id + '-' + Date.now() + '-' + Math.random().toString(16).slice(2)
   refundDialog.value = true
 }
 
@@ -127,8 +129,8 @@ async function saveRefund() {
     return
   }
   try {
-    await api.refundOrder(refundTarget.value.id, amountCent, refundForm.reason || '用户申请退款')
-    ElMessage.success('退款已完成')
+    const refund = await api.refundOrder(refundTarget.value.id, amountCent, refundForm.reason || '用户申请退款', refundKey.value)
+    ElMessage.success(refund.status === 'SUCCESS' ? '退款已完成' : '微信退款已受理，正在等待异步结果')
     refundDialog.value = false
     await load()
   } catch (err) {
@@ -155,7 +157,7 @@ onMounted(load)
         <el-table-column prop="orderNo" label="订单号" min-width="170" />
         <el-table-column prop="memberName" label="客户" width="100" />
         <el-table-column label="实付" width="110"><template #default="{ row }">{{ money(row.payAmountCent) }}</template></el-table-column>
-        <el-table-column label="已退" width="100"><template #default="{ row }">{{ money(row.refundedAmountCent) }}</template></el-table-column>
+        <el-table-column label="退款" width="150"><template #default="{ row }">{{ money(row.refundedAmountCent) }}<small v-if="row.refundProcessingAmountCent" class="muted"> · 处理中 {{ money(row.refundProcessingAmountCent) }}</small></template></el-table-column>
         <el-table-column label="状态" width="105"><template #default="{ row }"><span class="status-pill">{{ row.status }}</span></template></el-table-column>
         <el-table-column label="物流" min-width="130"><template #default="{ row }"><span v-if="row.logisticsNo">{{ row.logisticsCompany }} {{ row.logisticsNo }}</span><span v-else class="muted">-</span></template></el-table-column>
         <el-table-column label="创建时间" min-width="150"><template #default="{ row }">{{ time(row.createdAt) }}</template></el-table-column>

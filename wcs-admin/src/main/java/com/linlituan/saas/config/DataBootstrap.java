@@ -2,6 +2,10 @@ package com.linlituan.saas.config;
 
 import com.linlituan.saas.auth.UserAccount;
 import com.linlituan.saas.auth.UserAccountRepository;
+import com.linlituan.saas.community.Community;
+import com.linlituan.saas.community.CommunityRepository;
+import com.linlituan.saas.community.PickupPoint;
+import com.linlituan.saas.community.PickupPointRepository;
 import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.order.Order;
@@ -36,10 +40,13 @@ public class DataBootstrap implements ApplicationRunner {
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final PasswordEncoder passwordEncoder;
+    private final CommunityRepository communities;
+    private final PickupPointRepository pickupPoints;
 
     public DataBootstrap(Environment environment, TenantRepository tenants, UserAccountRepository users,
                          MemberRepository members, ProductCategoryRepository categories, ProductRepository products,
-                         OrderRepository orders, OrderItemRepository orderItems, PasswordEncoder passwordEncoder) {
+                         OrderRepository orders, OrderItemRepository orderItems, PasswordEncoder passwordEncoder,
+                         CommunityRepository communities, PickupPointRepository pickupPoints) {
         this.environment = environment;
         this.tenants = tenants;
         this.users = users;
@@ -49,12 +56,16 @@ public class DataBootstrap implements ApplicationRunner {
         this.orders = orders;
         this.orderItems = orderItems;
         this.passwordEncoder = passwordEncoder;
+        this.communities = communities;
+        this.pickupPoints = pickupPoints;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (!environment.getProperty("app.seed.enabled", Boolean.class, true) || tenants.count() > 0) {
+        if (!environment.getProperty("app.seed.enabled", Boolean.class, true)) return;
+        if (tenants.findByCode("t-default").isPresent()) {
+            ensurePlatformTenant();
             return;
         }
         Tenant tenant = new Tenant();
@@ -83,6 +94,25 @@ public class DataBootstrap implements ApplicationRunner {
         daily.setName("社区日用");
         daily.setSortOrder(2);
         categories.save(daily);
+
+        Community community = new Community();
+        community.setTenantId(tenant.getId());
+        community.setName("邻里团示范社区");
+        community.setAddress("示范社区东门服务中心");
+        community.setContactName("社区运营");
+        community.setContactPhone("13800000000");
+        community.setEnabled(true);
+        communities.save(community);
+
+        PickupPoint pickupPoint = new PickupPoint();
+        pickupPoint.setTenantId(tenant.getId());
+        pickupPoint.setCommunityId(community.getId());
+        pickupPoint.setName("东门自提点");
+        pickupPoint.setAddress("示范社区东门服务中心");
+        pickupPoint.setContactName("社区运营");
+        pickupPoint.setContactPhone("13800000000");
+        pickupPoint.setEnabled(true);
+        pickupPoints.save(pickupPoint);
 
         Product greens = product(tenant.getId(), vegetables.getId(), "有机小青菜", "当日采摘，社区直送", 1280L, 1680L, 120);
         Product eggs = product(tenant.getId(), vegetables.getId(), "散养土鸡蛋", "30枚装", 2980L, 3580L, 80);
@@ -133,6 +163,8 @@ public class DataBootstrap implements ApplicationRunner {
         pendingItem.setQuantity(1);
         pendingItem.setSubtotalCent(eggs.getPriceCent());
         orderItems.save(pendingItem);
+
+        ensurePlatformTenant();
     }
 
     private Product product(Long tenantId, Long categoryId, String name, String description,
@@ -148,6 +180,26 @@ public class DataBootstrap implements ApplicationRunner {
         product.setSales(0);
         product.setOnSale(true);
         return product;
+    }
+
+    private void ensurePlatformTenant() {
+        Tenant platform = tenants.findByCode("t-platform").orElseGet(() -> {
+            Tenant created = new Tenant();
+            created.setCode("t-platform");
+            created.setName("平台运营");
+            created.setStatus("ACTIVE");
+            return tenants.save(created);
+        });
+        if (users.findByTenantIdAndUsername(platform.getId(), "platform").isEmpty()) {
+            UserAccount platformAdmin = new UserAccount();
+            platformAdmin.setTenantId(platform.getId());
+            platformAdmin.setUsername("platform");
+            platformAdmin.setDisplayName("平台管理员");
+            platformAdmin.setRole("PLATFORM_ADMIN");
+            platformAdmin.setStatus("ACTIVE");
+            platformAdmin.setPasswordHash(passwordEncoder.encode("platform123"));
+            users.save(platformAdmin);
+        }
     }
 
     private Member member(Long tenantId, String openid, String nickname, String phone,

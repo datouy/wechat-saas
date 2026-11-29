@@ -14,6 +14,7 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     Page<Member> findByTenantIdOrderByCreatedAtDesc(Long tenantId, Pageable pageable);
     Page<Member> findByTenantIdAndNicknameContainingIgnoreCaseOrderByCreatedAtDesc(Long tenantId, String keyword, Pageable pageable);
     Optional<Member> findByIdAndTenantId(Long id, Long tenantId);
+    java.util.List<Member> findByIdInAndTenantId(java.util.Collection<Long> ids, Long tenantId);
     Optional<Member> findByTenantIdAndOpenid(Long tenantId, String openid);
     long countByTenantId(Long tenantId);
 

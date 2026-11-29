@@ -5,9 +5,11 @@ import com.linlituan.saas.security.TenantContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
-@RequestMapping("/api/tenant")
+@RequestMapping("/api/admin/tenant")
+@PreAuthorize("hasRole('OWNER')")
 public class TenantController {
     private final TenantRepository tenants;
 

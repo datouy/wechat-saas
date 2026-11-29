@@ -13,8 +13,12 @@ public final class TenantContext {
     }
 
     public static Context require() {
-        return Optional.ofNullable(HOLDER.get())
+        return optional()
                 .orElseThrow(() -> new IllegalStateException("缺少租户上下文"));
+    }
+
+    public static Optional<Context> optional() {
+        return Optional.ofNullable(HOLDER.get());
     }
 
     public static void clear() {

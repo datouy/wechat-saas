@@ -60,7 +60,7 @@ public class CouponService {
 
     @Transactional
     public Coupon claim(Long tenantId, Long templateId, Long memberId) {
-        CouponTemplate template = templates.findByIdAndTenantId(templateId, tenantId)
+        CouponTemplate template = templates.findByIdAndTenantIdForUpdate(templateId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "优惠券模板不存在"));
         if (!Boolean.TRUE.equals(template.getEnabled())) {
             throw new ApiException(HttpStatus.CONFLICT, "COUPON_DISABLED", "优惠券已停用");
@@ -127,14 +127,46 @@ public class CouponService {
     }
 
     @Transactional
-    public void use(Long tenantId, Long couponId) {
+    public Coupon validateForCheckout(Long tenantId, Long couponId, Long memberId, long goodsAmountCent) {
+        Coupon coupon = coupons.findByIdAndTenantId(couponId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "优惠券不存在"));
+        if (!coupon.getMemberId().equals(memberId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "优惠券不属于当前会员");
+        }
+        if (!"UNUSED".equals(coupon.getStatus()) || coupon.getExpireAt().isBefore(Instant.now())) {
+            throw new ApiException(HttpStatus.CONFLICT, "COUPON_UNAVAILABLE", "优惠券不可用");
+        }
+        if (goodsAmountCent < coupon.getThresholdCent()) {
+            throw new ApiException(HttpStatus.CONFLICT, "COUPON_THRESHOLD", "订单金额未达到优惠券门槛");
+        }
+        return coupon;
+    }
+
+    @Transactional
+    public void use(Long tenantId, Long couponId, Long orderId) {
         coupons.findByIdAndTenantIdForUpdate(couponId, tenantId).ifPresent(coupon -> {
             if (java.util.Set.of("UNUSED", "RESERVED").contains(coupon.getStatus())) {
                 coupon.setStatus("USED");
+                coupon.setUsedOrderId(orderId);
                 coupon.setUsedAt(Instant.now());
                 coupon.setReservedOrderId(null);
                 coupons.save(coupon);
                 audit.record("coupon.use", "coupon", String.valueOf(couponId), Map.of());
+            }
+        });
+    }
+
+    @Transactional
+    public void restoreAfterRefund(Long tenantId, Long couponId, Long orderId) {
+        if (couponId == null) return;
+        coupons.findByIdAndTenantIdForUpdate(couponId, tenantId).ifPresent(coupon -> {
+            if ("USED".equals(coupon.getStatus()) && orderId.equals(coupon.getUsedOrderId())) {
+                coupon.setStatus(coupon.getExpireAt().isAfter(Instant.now()) ? "UNUSED" : "EXPIRED");
+                coupon.setUsedOrderId(null);
+                coupon.setUsedAt(null);
+                coupons.save(coupon);
+                audit.record("coupon.refund-restore", "coupon", String.valueOf(couponId),
+                        Map.of("orderId", orderId));
             }
         });
     }

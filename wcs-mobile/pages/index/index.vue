@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue'
 import { api } from '../../api/client'
 
-const dashboard = ref(null)
 const products = ref([])
 const groupBuys = ref([])
 const loading = ref(true)
@@ -20,11 +19,28 @@ function goProducts() {
   uni.switchTab({ url: '/pages/products/products' })
 }
 
+function openProduct(product) {
+  uni.navigateTo({ url: '/pages/product-detail/product-detail?id=' + product.id })
+}
+
+function openCart() {
+  uni.navigateTo({ url: '/pages/cart/cart' })
+}
+
 async function joinGroup(group) {
   try {
     await api.joinGroupBuy(group.id)
     uni.showToast({ title: '参团成功', icon: 'success' })
     groupBuys.value = (await api.groupBuys() || []).slice(0, 4)
+  } catch (err) {
+    uni.showToast({ title: err && err.message ? err.message : '参团失败', icon: 'none' })
+  }
+}
+
+async function buyGroup(group) {
+  try {
+    await api.joinGroupBuy(group.id)
+    uni.navigateTo({ url: `/pages/checkout/checkout?productId=${group.productId}&quantity=1&groupBuyId=${group.id}` })
   } catch (err) {
     uni.showToast({ title: err && err.message ? err.message : '参团失败', icon: 'none' })
   }
@@ -72,10 +88,8 @@ async function load() {
     return
   }
   try {
-    const result = await api.dashboard()
     const list = await api.products()
     const groups = await api.groupBuys()
-    dashboard.value = result
     products.value = (list.content || []).slice(0, 4)
     groupBuys.value = (groups || []).slice(0, 4)
   } catch (err) {
@@ -105,6 +119,7 @@ onMounted(load)
       <view class="hero-actions">
         <button class="primary-button" @click="goProducts">逛社区好物</button>
         <button class="quiet-button" @click="uni.switchTab({ url: '/pages/orders/orders' })">我的订单</button>
+        <button class="quiet-button" @click="openCart">购物车</button>
         <button class="quiet-button" @click="authorizeSubscriptions">订阅提醒</button>
       </view>
       <view class="hero-orb">邻</view>
@@ -115,14 +130,14 @@ onMounted(load)
     <template v-else>
       <view class="metric-row">
         <view class="metric glass">
-          <text class="muted">今日成交</text>
-          <text class="metric-value">{{ money(dashboard && dashboard.todayAmountCent) }}</text>
-          <text class="metric-hint">{{ dashboard ? dashboard.todayOrders : 0 }} 笔订单</text>
+          <text class="muted">在售好物</text>
+          <text class="metric-value">{{ products.length }}</text>
+          <text class="metric-hint">社区精选</text>
         </view>
         <view class="metric glass">
-          <text class="muted">社区会员</text>
-          <text class="metric-value">{{ dashboard ? dashboard.memberCount : 0 }}</text>
-          <text class="metric-hint">已经加入</text>
+          <text class="muted">进行中团购</text>
+          <text class="metric-value">{{ groupBuys.length }}</text>
+          <text class="metric-hint">邻里一起买</text>
         </view>
       </view>
 
@@ -134,7 +149,7 @@ onMounted(load)
           <view class="group-top"><text class="pill">{{ group.status }}</text><text class="muted">{{ group.participantCount }}/{{ group.maxParticipants }} 人</text></view>
           <view class="group-name">{{ group.title }}</view>
           <view class="group-desc">{{ group.productName }} · 还差 {{ group.remaining }} 人成团</view>
-          <view class="group-foot"><text class="price">{{ money(group.groupPriceCent) }}</text><button class="join-button" @click="joinGroup(group)">参团</button></view>
+          <view class="group-foot"><text class="price">{{ money(group.groupPriceCent) }}</text><view class="group-actions"><button class="join-button quiet" @click="joinGroup(group)">参团</button><button class="join-button" @click="buyGroup(group)">参团购买</button></view></view>
         </view>
       </view>
 
@@ -143,7 +158,7 @@ onMounted(load)
         <text class="more-link" @click="goProducts">全部好物 →</text>
       </view>
       <view class="product-grid">
-        <view v-for="product in products" :key="product.id" class="product-card glass">
+        <view v-for="product in products" :key="product.id" class="product-card glass" @click="openProduct(product)">
           <view class="product-mark">{{ product.name.slice(0, 1) }}</view>
           <view class="product-name">{{ product.name }}</view>
           <view class="product-desc">{{ product.description || '社区精选' }}</view>
@@ -188,6 +203,8 @@ onMounted(load)
 .group-desc { margin-top: 6rpx; color: #7d685e; font-size: 21rpx; }
 .group-foot { margin-top: 16rpx; }
 .join-button { min-height: 60rpx; padding: 0 24rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 22rpx; }
+.group-actions { display: flex; gap: 10rpx; }
+.join-button.quiet { background: rgba(255,255,255,.5); color: #a7462e; border: 1rpx solid rgba(196,91,60,.22); }
 .loading { margin-top: 22rpx; padding: 40rpx; text-align: center; color: #7d685e; font-size: 22rpx; }
 .error-line { margin-top: 18rpx; padding: 18rpx 22rpx; border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; font-size: 22rpx; }
 </style>

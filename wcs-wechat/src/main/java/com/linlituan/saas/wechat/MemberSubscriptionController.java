@@ -2,10 +2,12 @@ package com.linlituan.saas.wechat;
 
 import com.linlituan.saas.common.ApiResponse;
 import com.linlituan.saas.security.TenantContext;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/wx/subscriptions")
+@RequestMapping("/api/member/subscriptions")
+@PreAuthorize("hasRole('MEMBER')")
 public class MemberSubscriptionController {
     private final WechatSubscriptionService service;
 

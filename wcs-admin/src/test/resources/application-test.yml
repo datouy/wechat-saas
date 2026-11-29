@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:wechat_saas_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+
+app:
+  tenant:
+    default-code: t-default
+  jwt:
+    secret: test-jwt-secret-with-at-least-thirty-two-bytes
+    expiration-hours: 2
+  security:
+    secret-encryption-key: test-secret-encryption-key-with-at-least-32-bytes
+  redis:
+    enabled: false
+  outbox:
+    poll-ms: 3600000
+  refund:
+    poll-ms: 3600000
+    initial-delay-ms: 3600000
+  seed:
+    enabled: false
+  wechat:
+    mock: true
+    subscribe-templates: "{}"
+
+management:
+  health:
+    redis:
+      enabled: false

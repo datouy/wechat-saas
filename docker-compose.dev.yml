@@ -1,0 +1,17 @@
+services:
+  mysql:
+    ports:
+      - "127.0.0.1:3306:3306"
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  wcs-admin:
+    environment:
+      SPRING_PROFILES_ACTIVE: ""
+      APP_SEED_ENABLED: "true"
+      APP_BOOTSTRAP_ENABLED: "false"
+      APP_CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174
+    ports:
+      - "127.0.0.1:8080:8080"

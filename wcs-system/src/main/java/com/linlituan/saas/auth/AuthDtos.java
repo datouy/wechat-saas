@@ -13,6 +13,12 @@ public final class AuthDtos {
     ) {
     }
 
+    public record ChangePasswordRequest(
+            @NotBlank(message = "请输入当前密码") String currentPassword,
+            @NotBlank(message = "请输入新密码") String newPassword
+    ) {
+    }
+
     public record UserView(Long id, String username, String displayName, String role) {
     }
 

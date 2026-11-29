@@ -34,6 +34,7 @@ public class Coupon {
     @Column(nullable = false)
     private Instant expireAt;
     private Long reservedOrderId;
+    private Long usedOrderId;
     private Instant usedAt;
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

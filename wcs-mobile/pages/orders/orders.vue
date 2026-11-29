@@ -5,6 +5,7 @@ import { api } from '../../api/client'
 const orders = ref([])
 const loading = ref(true)
 const error = ref('')
+const payingOrderId = ref(0)
 
 function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
@@ -15,13 +16,51 @@ function time(value) {
 }
 
 async function pay(order) {
+  if (payingOrderId.value) return
+  payingOrderId.value = order.id
   try {
-    await api.payOrder(order.id)
-    uni.showToast({ title: '支付成功', icon: 'success' })
+    const payment = await api.payOrder(order.id)
+    if (payment.alreadyPaid) {
+      uni.showToast({ title: '订单已支付', icon: 'success' })
+      await load()
+      return
+    }
+    if (!payment.mock) {
+      await requestWechatPayment(payment)
+      const synced = await api.syncPayment(order.id)
+      if (synced.status !== 'PAID') {
+        uni.showToast({ title: '支付结果确认中，请稍后刷新', icon: 'none' })
+      } else {
+        uni.showToast({ title: '支付成功', icon: 'success' })
+      }
+    } else {
+      uni.showToast({ title: 'Mock 支付完成', icon: 'success' })
+    }
     await load()
   } catch (err) {
     uni.showToast({ title: err && err.message ? err.message : '支付失败', icon: 'none' })
+  } finally {
+    payingOrderId.value = 0
   }
+}
+
+function requestWechatPayment(payment) {
+  return new Promise((resolve, reject) => {
+    if (typeof uni.requestPayment !== 'function') {
+      reject(new Error('请在微信小程序中完成支付'))
+      return
+    }
+    uni.requestPayment({
+      provider: 'wxpay',
+      timeStamp: String(payment.timeStamp),
+      nonceStr: payment.nonceStr,
+      package: payment.package,
+      signType: payment.signType || 'RSA',
+      paySign: payment.paySign,
+      success: resolve,
+      fail: error => reject(new Error(error && error.errMsg ? error.errMsg : '微信支付未完成'))
+    })
+  })
 }
 
 async function load() {
@@ -31,7 +70,7 @@ async function load() {
   }
   try {
     const result = await api.orders()
-    orders.value = result.content || []
+    orders.value = result || []
   } catch (err) {
     error.value = err && err.message ? err.message : '加载失败'
   } finally {
@@ -52,8 +91,9 @@ onMounted(load)
     <view v-else class="list">
       <view v-for="order in orders" :key="order.id" class="item glass">
         <view class="item-top"><text class="order-no">{{ order.orderNo }}</text><text class="pill">{{ order.status }}</text></view>
-        <view class="item-mid"><text class="amount">{{ money(order.payAmountCent) }}</text><text class="muted">{{ order.memberName }}</text></view>
-        <view class="item-bottom"><text>{{ time(order.createdAt) }}</text><view class="order-actions"><text>{{ order.paymentMode }}</text><button v-if="order.status === 'PENDING'" class="pay-button" @click.stop="pay(order)">微信支付</button></view></view>
+        <view class="item-mid"><text class="amount">{{ money(order.payAmountCent) }}</text><text class="muted">{{ order.pickupPointName || order.deliveryType }}</text></view>
+        <view v-if="order.couponAmountCent" class="muted">优惠 {{ money(order.couponAmountCent) }}</view>
+        <view class="item-bottom"><text>{{ time(order.createdAt) }}</text><view class="order-actions"><text>{{ order.paymentMode === 'WECHAT_MOCK' ? 'Mock 支付' : '微信支付' }}</text><button v-if="order.status === 'PENDING'" class="pay-button" :disabled="payingOrderId === order.id" @click.stop="pay(order)">{{ payingOrderId === order.id ? '处理中…' : '去支付' }}</button></view></view>
       </view>
     </view>
   </view>

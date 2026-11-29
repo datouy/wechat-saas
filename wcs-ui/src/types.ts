@@ -5,11 +5,43 @@ export interface UserInfo {
   role: string
 }
 
+export type TenantUserRole = 'OWNER' | 'MANAGER' | 'FULFILLMENT'
+export type TenantUserStatus = 'ACTIVE' | 'DISABLED'
+
+export interface TenantUserRow {
+  id: number
+  username: string
+  displayName: string
+  role: TenantUserRole
+  status: TenantUserStatus
+  createdAt: string
+}
+
 export interface TenantInfo {
   id: number
   code: string
   name: string
   status: string
+}
+
+export type PlatformTenantStatus = 'ACTIVE' | 'SUSPENDED' | 'CLOSED'
+
+export interface PlatformTenantRow {
+  id: number
+  code: string
+  name: string
+  status: PlatformTenantStatus
+  expiresAt: string | null
+  createdAt: string
+}
+
+export interface PlatformTenantCreatePayload {
+  code: string
+  name: string
+  ownerUsername: string
+  ownerPassword: string
+  ownerDisplayName: string
+  expiresAt: string | null
 }
 
 export interface LoginResult {
@@ -98,6 +130,7 @@ export interface OrderPageRow {
   goodsAmountCent: number
   payAmountCent: number
   refundedAmountCent: number
+  refundProcessingAmountCent: number
   memberName: string
   logisticsCompany: string
   logisticsNo: string

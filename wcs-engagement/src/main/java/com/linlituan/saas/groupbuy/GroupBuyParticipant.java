@@ -23,6 +23,7 @@ public class GroupBuyParticipant {
     private Long memberId;
     @Column(nullable = false, length = 24)
     private String role;
+    private Long orderId;
     @CreationTimestamp
     @Column(name = "joined_at", nullable = false, updatable = false)
     private Instant joinedAt;

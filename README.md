@@ -1,181 +1,334 @@
 # 邻里团 SaaS
 
-面向社区团购、会员积分、预约和表单场景的多租户小程序 SaaS。
+面向社区团购、会员积分、预约、表单和自提履约场景的多租户小程序 SaaS。系统包含 Spring Boot 多模块后端、Vue 3 管理台、uni-app 移动端、MySQL、Redis 和 Caddy 自动 HTTPS 入口。
 
-## 当前架构
+默认开发环境使用 Mock 微信登录和 Mock 支付；完成微信商户配置后，可切换为真实的微信小程序登录、JSAPI 支付、支付回调验签和异步退款。
 
-- wcs-admin/：Spring Boot 启动入口
-- wcs-common/：通用响应与异常
-- wcs-framework/：安全、JWT 与基础配置
-- wcs-system/：租户、账号、会员、审计
-- wcs-commerce/：商品、订单、优惠券
-- wcs-engagement/：团购、问卷、预约
-- wcs-wechat/：微信登录、支付、订阅消息
-- wcs-ui/：Vue 3 + Vite + TypeScript + Pinia + Element Plus
-- wcs-mobile/：uni-app + Vue 3（H5 / 微信小程序 / App）
-- `sql/`：MySQL 完整建表与迁移参考
+## 架构
+
+| 目录 | 作用 |
+| --- | --- |
+| `wcs-admin/` | Spring Boot 启动入口、生产首启、开发种子数据、仪表盘 |
+| `wcs-common/` | 统一响应、异常处理和分页模型 |
+| `wcs-framework/` | JWT、安全过滤链、租户访问控制和敏感配置加密 |
+| `wcs-system/` | 租户、员工账号、会员、审计、租户级微信配置 |
+| `wcs-commerce/` | 商品、库存、购物车、订单、优惠券、支付端口、售后 |
+| `wcs-engagement/` | 团购、问卷、预约、社区、自提点、配送和佣金 |
+| `wcs-wechat/` | 微信登录、订阅消息、JSAPI 支付、退款回调和 Outbox |
+| `wcs-ui/` | Vue 3 + Vite + TypeScript 管理台 |
+| `wcs-mobile/` | uni-app + Vue 3，支持 H5 和微信小程序 |
+| `deploy/Caddyfile` | 域名、自动 TLS、管理台和移动端 H5 反向代理 |
+
+## 服务器部署
+
+### 1. 准备服务器
+
+- 一台可运行 Docker Engine 和 Docker Compose v2 的 Linux 服务器，建议 2 核 4 GB 内存以上。
+- 一个已经解析到服务器的域名。
+- 防火墙开放 TCP `80`、`443`，以及 UDP `443`。
+- 微信小程序正式环境使用 HTTPS 域名，不要直接使用服务器 IP。
+
+### 2. 配置环境变量
+
+```bash
+git clone https://github.com/datouy/wechat-saas.git
+cd wechat-saas
+cp .env.example .env
+```
+
+编辑 `.env`，至少修改：
+
+```dotenv
+APP_DOMAIN=sass.example.com
+APP_CORS_ALLOWED_ORIGINS=https://sass.example.com
+APP_DEFAULT_TENANT=t-default
+
+MYSQL_DATABASE=wechat_saas
+MYSQL_USER=wechat
+MYSQL_PASSWORD=使用长随机密码
+MYSQL_ROOT_PASSWORD=另一个长随机密码
+
+APP_JWT_SECRET=至少32字节的随机JWT密钥
+APP_SECURITY_SECRET_ENCRYPTION_KEY=至少32字节的另一个随机密钥
+
+APP_BOOTSTRAP_PLATFORM_USERNAME=platform
+APP_BOOTSTRAP_PLATFORM_PASSWORD=至少12位初始平台管理员密码
+APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME=平台管理员
+
+APP_WECHAT_REAL_PAYMENT_ENABLED=false
+```
+
+可用 `openssl rand -base64 48` 分别生成 JWT 密钥和配置加密密钥，数据库密码可独立生成。真实 `.env` 已被 Git 忽略。
+
+### 3. 启动
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+首次启动会依次完成：
+
+1. 启动 MySQL 和 Redis。
+2. Flyway 在空库执行全部迁移。
+3. 生产模式关闭演示种子数据和 Swagger。
+4. 使用 `APP_BOOTSTRAP_PLATFORM_*` 创建首个平台管理员。
+5. Caddy 申请 HTTPS 证书并代理管理台、API 和移动端 H5。
+
+访问地址：
+
+- 管理台：`https://你的域名/`
+- 移动端 H5：`https://你的域名/mobile/`
+- 健康检查：`https://你的域名/api/actuator/health` 不可直接访问；容器内使用 `http://127.0.0.1:8080/actuator/health/readiness`。
+
+平台管理员首次登录后应进入“账号安全”修改密码。确认修改成功后，可以从 `.env` 删除 `APP_BOOTSTRAP_PLATFORM_PASSWORD`；系统检测到已有启用中的平台管理员后不会再次执行初始化。
+
+不要在已上线的空库上保持默认初始化密码，也不要重新删除平台管理员后继续使用公开密码启动。
+
+### 4. 创建商户
+
+1. 使用平台管理员登录管理台。
+2. 打开“租户管理”，创建商户并填写负责人账号和密码。
+3. 商户负责人使用租户标识、用户名和密码登录。
+4. 负责人在“员工账号”中创建 `MANAGER` 或 `FULFILLMENT` 账号。
+5. 每个员工使用独立账号，不共享负责人密码。
+
+平台管理员可以停用或关闭租户，商户负责人可以停用员工账号并重置员工密码。系统会阻止负责人停用自己，并阻止租户失去最后一名启用中的负责人。
+
+## 真实微信支付
+
+### 全局开关
+
+在服务器 `.env` 中设置：
+
+```dotenv
+APP_WECHAT_REAL_PAYMENT_ENABLED=true
+```
+
+重新创建后端容器：
+
+```bash
+docker compose up -d --force-recreate wcs-admin
+```
+
+### 租户配置
+
+商户负责人进入“微信能力”，填写：
+
+- 小程序 `AppID` 和 `AppSecret`。
+- 微信支付商户号 `MchID`。
+- 32 字节 APIv3 密钥。
+- PKCS#8 商户私钥 PEM。
+- 商户证书序列号。
+- 微信支付公钥 PEM 和公钥 ID。
+- 支付回调地址：`https://你的域名/api/wx/pay/notify`。
+
+关闭租户的“Mock 支付”，打开“允许支付”并保存。任一必填凭据缺失时，真实支付接口会返回配置错误，不会把订单直接标记为已支付。
+
+支付链路：
+
+1. 会员创建订单，订单支付模式按租户配置记录为 `WECHAT` 或 `WECHAT_MOCK`。
+2. 小程序调用 `uni.requestPayment` 完成 JSAPI 支付。
+3. 客户端主动查询支付结果，微信支付回调还会进行幂等确认。
+4. 服务端校验订单金额后才赠送积分、占用优惠券并触发订阅消息。
+
+退款链路：
+
+1. 管理端发起退款后，订单进入“退款处理中”额度。
+2. 微信退款接口返回 `PROCESSING` 时，系统等待异步退款回调。
+3. 回调成功后，系统才恢复库存、回滚销量、扣回积分并返还优惠券。
+4. 退款编号由订单和退款额度确定，外部请求和回调都可安全重试。
+
+退款回调默认由支付回调地址自动替换为 `/api/wx/refund/notify`。如需单独配置，可使用 `APP_WECHAT_REFUND_NOTIFY_URL`。
+
+没有微信商户号和证书时，可以保持租户 Mock 模式用于内部验收。真实支付必须在微信商户平台配置小程序 AppID、支付授权目录、回调域名和 APIv3 公钥，并完成小额实付与退款验收。
+
+## 微信小程序
+
+管理台和 H5 已由 Docker Compose 部署。微信小程序代码仍需在本地构建后通过微信开发者工具上传：
+
+```bash
+cd wcs-mobile
+cp .env.production.example .env.production
+```
+
+修改 `.env.production`：
+
+```dotenv
+VITE_API_BASE=https://你的域名/api
+VITE_BASE=/
+VITE_DEFAULT_TENANT=你的商户租户标识
+VITE_ALLOW_MOCK_LOGIN=false
+```
+
+构建并上传：
+
+```bash
+npm ci
+npm run build:mp-weixin
+```
+
+产物目录：`wcs-mobile/dist/build/mp-weixin`。在微信公众平台把 `https://你的域名` 配置为合法 request 域名，并完成小程序登录与支付权限配置。
+
+## 本地开发
+
+### MySQL 与 Redis
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mysql redis wcs-admin
+```
+
+开发环境默认数据库连接为：
 
 ```text
-wechat-saas/
-├── wcs-common/          通用响应与异常
-├── wcs-framework/       安全、JWT 与基础配置
-├── wcs-system/          租户、账号、会员、审计
-├── wcs-commerce/        商品、订单、优惠券
-├── wcs-engagement/      团购、问卷、预约
-├── wcs-wechat/          微信登录、支付、订阅消息
-├── wcs-admin/           Spring Boot 启动入口
-├── wcs-ui/              Vue 3 后台管理端
-├── wcs-mobile/          uni-app 移动端
-├── sql/                 MySQL 建表与迁移 SQL
-├── docker-compose.yml   本地编排
-├── pom.xml              Maven 多模块父工程
-└── README.md
+jdbc:mysql://127.0.0.1:3306/wechat_saas
 ```
 
-## 本地启动
+开发覆盖文件只把 MySQL、Redis 和后端端口绑定到 `127.0.0.1`，并开启演示种子数据。生产 Compose 不暴露数据库端口。
 
-### 1. 准备 MySQL
+### 后端
 
-> 本机实际联调版本为 MySQL 5.7.44，业务模块已跑通；但 Hibernate 6 与 Flyway 10 已提示 5.7 不再受支持，生产环境请使用 MySQL 8.0+（Docker 编排使用 8.4）。
+开发后端随上面的 Compose 命令启动。需要直接在 IDE 或本机运行 Java 时，先确保 `3306` 和 `6379` 可用，再执行：
 
-创建数据库：
-
-```sql
-CREATE DATABASE wechat_saas CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-
-后端默认连接 `jdbc:mysql://127.0.0.1:3306/wechat_saas`、用户 `root`、空密码。正式环境请通过环境变量覆盖：
-
-```powershell
-$env:SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:3306/wechat_saas?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false"
-$env:SPRING_DATASOURCE_USERNAME="wechat_saas"
-$env:SPRING_DATASOURCE_PASSWORD="change-me"
-$env:APP_JWT_SECRET="至少32字节的随机密钥"
-```
-
-### 2. 启动 Java 后端
-
-```powershell
+```bash
 mvn -DskipTests package
 java -jar wcs-admin/target/wcs-admin.jar
 ```
 
-- API：http://127.0.0.1:8080
-- OpenAPI：http://127.0.0.1:8080/swagger-ui.html
-- 健康检查：http://127.0.0.1:8080/actuator/health
+开发种子数据只在非生产模式且 `APP_SEED_ENABLED=true` 时创建：
 
-开发种子数据：租户 `t-default`，账号 `admin / admin123`。
+- 商户：`t-default`
+- 商户管理员：`admin / admin123`
+- 平台：`t-platform`
+- 平台管理员：`platform / platform123`
 
-### 3. 启动 Vue3 管理台
+生产 Profile 会关闭这些账号、Swagger 和默认密钥。
 
-```powershell
+### 管理台
+
+```bash
 cd wcs-ui
-npm install
+npm ci
 npm run dev
 ```
 
-地址：http://127.0.0.1:5173
+地址：`http://127.0.0.1:5173`。开发环境 Vite 将 `/api` 代理到 `http://127.0.0.1:8080`。
 
-### 4. 启动 uni-app 移动端
+### 移动端 H5
 
-```powershell
+```bash
 cd wcs-mobile
-npm install
+npm ci
 npm run dev:h5
 ```
 
-H5 地址：http://127.0.0.1:5174
+地址：`http://127.0.0.1:5174`。移动端依赖要求 Node.js 22.12 以上。
 
-微信小程序构建：
+## 账号与安全
 
-```powershell
-cd wcs-mobile
-npm run build:mp-weixin
+- 租户接口从 JWT 获取租户身份，不信任前端传入的 `tenantId`。
+- 每次请求都会检查租户是否启用、是否到期以及账号是否仍有效。
+- 租户微信 AppSecret、APIv3 密钥、商户私钥和支付公钥使用 AES-GCM 加密存储。
+- 密码使用 BCrypt 哈希。
+- 生产环境必须提供独立的 JWT 密钥和配置加密密钥。
+- 修改配置加密密钥前必须保留旧密钥迁移数据，直接更换会导致租户敏感配置无法解密。
+- MySQL 和 Redis 不向公网暴露，外部流量只进入 Caddy 的 `80/443`。
+
+## 运维
+
+### 健康检查
+
+```bash
+docker compose exec wcs-admin curl -fsS http://127.0.0.1:8080/actuator/health/readiness
 ```
 
-产物目录：`wcs-mobile/dist/build/mp-weixin`，用微信开发者工具导入。
+`/actuator/health/liveness` 和 `/actuator/health/readiness` 无需登录。未启用 Redis 的本地模式不会因为可选 Redis 不存在而返回 `DOWN`。
 
-## 数据库文件
+### 日志
 
-- 数据库结构统一提交在 wcs-admin/src/main/resources/db/migration/ 下的 V1、V2、V3 SQL 文件中。
-- 仓库根目录 sql/wechat-saas.sql 是当前 MySQL 数据库的完整 mysqldump 导出，包含建库、表结构和业务数据。
-- Spring Boot 启动时由 Flyway 自动执行迁移，不需要手工导入 SQL。
-- 不提交 MySQL 数据目录、.ibd、binlog、账号口令等本地运行文件；这些文件与机器绑定并可能包含敏感数据。
-- 开发演示数据由 DataBootstrap 在空库首次启动时生成。
-
-导入到 MySQL：
-
-```powershell
-Get-Content .\sql\wechat-saas.sql | mysql --host=127.0.0.1 --user=root -p
+```bash
+docker compose logs -f --tail=200 wcs-admin
+docker compose logs -f --tail=200 gateway
 ```
 
-导入脚本包含 DROP TABLE/CREATE TABLE/INSERT，请先确认目标数据库可以覆盖，或先备份。
+### 备份
 
-## 微信配置
-
-生产环境需要配置以下变量，真实支付和订阅消息仍需微信商户与模板资质完成外部验收：
-
-```powershell
-$env:APP_WECHAT_MOCK="false"
-$env:APP_WECHAT_APP_ID="真实 AppID"
-$env:APP_WECHAT_APP_SECRET="真实 AppSecret"
-$env:APP_WECHAT_MCH_ID="微信商户号"
-$env:APP_WECHAT_API_V3_KEY="32字节 APIv3 密钥"
-$env:APP_WECHAT_PRIVATE_KEY="商户私钥 PEM"
-$env:APP_WECHAT_SERIAL_NO="商户证书序列号"
-$env:APP_WECHAT_PUBLIC_KEY="微信支付公钥 PEM"
-$env:APP_WECHAT_PUBLIC_KEY_ID="微信支付公钥 ID"
-$env:APP_WECHAT_NOTIFY_URL="https://你的域名/api/wx/pay/notify"
-$env:APP_WECHAT_PAYMENT_ENABLED="true"
-$env:APP_WECHAT_SUBSCRIBE_TEMPLATES='{"orderPaid":{"templateId":"真实模板ID","page":"pages/orders/orders"}}'
+```bash
+set -a
+. ./.env
+set +a
+mkdir -p backups
+docker compose exec -T mysql mysqldump \
+  -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" \
+  --single-transaction --routines --triggers "$MYSQL_DATABASE" \
+  > "backups/wechat-saas-$(date +%Y%m%d-%H%M%S).sql"
 ```
 
-本地默认使用 mock 微信登录、mock 支付和 mock 订阅消息，不依赖真实微信账号。
+### 恢复
 
-## 已实现业务模块
+先停止写入并备份当前库，再执行：
 
-- 商品新增、编辑、下架
-- 优惠券模板、会员领取、限领与有效期
-- 团购创建、参团、成团、取消与人数上限
-- 问卷创建、必填校验、单次提交与分布/均分统计
-- 预约服务、时段容量、防重复预约、取消/完成
-- 微信 code2Session 登录、订阅授权、测试发送
-- 微信支付 mock 下单/支付；真实模式支持 v3 JSAPI 配置和回调验签解密
-
-- 库存调整、撤销调整、调整记录
-- 订单支付、发货、完成、取消、全额/部分退款
-- 退款幂等：相同 Idempotency-Key 不会重复退款
-- 会员积分调整与积分流水
-- 商品、库存、订单、退款、积分动作写入审计日志
-
-## Docker 本地编排
-
-```powershell
-docker compose up --build
+```bash
+docker compose stop wcs-admin
+docker compose exec -T mysql mysql \
+  -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" \
+  < backups/要恢复的文件.sql
+docker compose start wcs-admin
 ```
 
-- 管理台：http://127.0.0.1:5173
-- API：http://127.0.0.1:8080
-- MySQL：127.0.0.1:3306（本地示例口令见 docker-compose.yml）
+### 升级
 
+```bash
+git pull
+docker compose build
+docker compose up -d
+docker compose exec wcs-admin curl -fsS http://127.0.0.1:8080/actuator/health/readiness
+```
+
+升级前先备份数据库。Flyway 会在新后端启动时执行增量迁移。不要修改已经在生产执行过的旧迁移文件，应新增 `V6__...sql` 等版本。
 
 ## 验证
 
-```powershell
+```bash
 mvn test
-cd wcs-ui; npm run check
-cd wcs-mobile; npm run build:h5; npm run build:mp-weixin
+cd wcs-ui && npm ci && npm run check
+cd ../wcs-mobile && npm ci && npm run build:h5 && npm run build:mp-weixin
+cd .. && cp .env.example .env && docker compose config
 ```
 
-当前验证基线：
+后端集成测试覆盖：
 
-- Java 后端：编译与运行验收通过（仓库不保留 tests 目录）
-- Vue 管理台：typecheck + production build 通过
-- uni-app：H5 与微信小程序构建通过
+- 管理端、会员端和平台端角色越权。
+- 停用租户和停用账号拦截。
+- 生产空库首启平台管理员。
+- 员工创建、密码修改和自己停用拦截。
+- MySQL/H2 迁移、健康探针公开访问。
+- 下单幂等、优惠券、库存、积分、团购和预约容量。
+- 租户微信密钥加密和 Outbox 消费。
+- 真实支付未配置时拒绝直接确认订单。
+- 异步退款在成功回调后才恢复库存和积分。
 
-## 安全与边界
+GitHub Actions 还会执行 Compose 配置校验、镜像构建、空库首启、健康检查和平台管理员登录冒烟测试。
 
-- 租户身份只来自 JWT，不接受前端自报的 `tenantId`。
-- 生产环境必须覆盖默认 JWT 密钥、数据库口令和种子账号。
-- 真实微信登录、支付、退款、云 WORM 与生产 SLA 仍需独立外部验收。
+## 常见问题
 
+### 后端启动提示缺少首个平台管理员
+
+空库首次启动必须设置至少 12 位的 `APP_BOOTSTRAP_PLATFORM_PASSWORD`。如果数据库中已有启用中的 `PLATFORM_ADMIN`，可以删除该变量后重新启动。
+
+### Caddy 没有签发证书
+
+确认域名已经解析到当前服务器，`80/443` 可访问，且 `APP_DOMAIN` 填的是域名而不是 `https://域名`。
+
+### 微信支付返回签名失败
+
+检查 APIv3 密钥是否为 32 字节、商户私钥是否为 PKCS#8、商户证书序列号是否正确，以及微信支付公钥 ID 是否与回调请求头 `Wechatpay-Serial` 一致。
+
+### 支付成功但订单仍待支付
+
+公开回调地址必须能从微信支付访问。可查看后端日志中的支付回调错误；小程序支付完成后的主动查询也会尝试确认订单。
+
+## 许可证
+
+项目采用 [Apache License 2.0](./LICENSE)。

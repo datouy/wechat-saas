@@ -2,12 +2,14 @@ package com.linlituan.saas.form;
 
 import com.linlituan.saas.common.ApiResponse;
 import com.linlituan.saas.security.TenantContext;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/wx/forms")
+@RequestMapping("/api/member/forms")
+@PreAuthorize("hasRole('MEMBER')")
 public class MemberFormController {
     private final FormService service;
 

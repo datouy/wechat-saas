@@ -16,11 +16,21 @@ public class AuditService {
 
     public void record(String action, String resource, String resourceId, Object detail) {
         TenantContext.Context context = TenantContext.require();
+        record(context.tenantId(), context.userId(), context.username(),
+                "MEMBER".equals(context.role()) ? "MEMBER" : "ADMIN", action, resource, resourceId, detail);
+    }
+
+    public void recordAsSystem(Long tenantId, String action, String resource, String resourceId, Object detail) {
+        record(tenantId, null, "system", "SYSTEM", action, resource, resourceId, detail);
+    }
+
+    private void record(Long tenantId, Long actorId, String actorName, String actorType,
+                        String action, String resource, String resourceId, Object detail) {
         AuditLog log = new AuditLog();
-        log.setTenantId(context.tenantId());
-        log.setActorType("ADMIN");
-        log.setActorId(context.userId());
-        log.setActorName(context.username());
+        log.setTenantId(tenantId);
+        log.setActorType(actorType);
+        log.setActorId(actorId);
+        log.setActorName(actorName);
         log.setAction(action);
         log.setResource(resource);
         log.setResourceId(resourceId);
