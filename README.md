@@ -1,99 +1,91 @@
-# 邻里团 SaaS
+# 邻里团
 
-面向社区团购、会员积分、预约、表单和自提履约场景的多租户小程序 SaaS。系统包含 Spring Boot 多模块后端、Vue 3 管理台、uni-app 移动端、MySQL、Redis 和 Caddy 自动 HTTPS 入口。
+[![CI](https://github.com/datouy/wechat-saas/actions/workflows/ci.yml/badge.svg)](https://github.com/datouy/wechat-saas/actions/workflows/ci.yml)
+![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.3-6DB33F?logo=springboot&logoColor=white)
+![Vue](https://img.shields.io/badge/Vue-3-42B883?logo=vuedotjs&logoColor=white)
+![uni-app](https://img.shields.io/badge/uni--app-微信小程序-07C160)
+![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
+![License](https://img.shields.io/badge/License-Apache_2.0-blue)
 
-默认开发环境使用 Mock 微信登录和 Mock 支付；完成微信商户配置后，可切换为真实的微信小程序登录、JSAPI 支付、支付回调验签和异步退款。
+**面向社区团购、门店自提和小程序会员经营的 Spring Boot + Vue 3 多租户 SaaS。**<br>
+商品、订单、微信支付、核销履约、会员营销和经营分析，一套系统完成。
 
-## 架构
+![邻里团经营台演示](docs/demo.gif)
+
+## 一键体验
+
+只需要 Docker 和 Docker Compose v2。演示环境不依赖 MinIO、Caddy、公网域名或外部账号，启动后自动执行数据库迁移并生成商品、会员、订单和营销样例数据。
+
+~~~bash
+git clone https://github.com/datouy/wechat-saas.git
+cd wechat-saas
+docker compose -f docker-compose.demo.yml up --build
+~~~
+
+首次构建完成并等待健康检查通过后，访问：
+
+| 入口 | 地址 | 演示账号 |
+| --- | --- | --- |
+| 管理台 | <http://127.0.0.1:15173> | 租户 t-default / admin / admin123 |
+| 移动端 H5 | <http://127.0.0.1:15174> | 租户 t-default / admin / admin123 |
+| 平台管理 | <http://127.0.0.1:15173> | 租户 t-platform / platform / platform123 |
+| 后端 API | <http://127.0.0.1:18080> | 健康检查 <http://127.0.0.1:18080/actuator/health/readiness> |
+
+演示环境默认使用 Mock 微信登录、Mock 支付、本地素材存储和 Mock 物流/短信。停止环境使用 docker compose -f docker-compose.demo.yml down；需要恢复初始演示数据时使用 docker compose -f docker-compose.demo.yml down -v 后重新启动。
+
+> 当前不提供公网在线 Demo。上述 Docker 演示环境与仓库源码一致，可在本机完整复现下单、支付、核销和经营分析流程。
+
+## 核心页面
+
+| 经营总览 | 商品与 SKU |
+| --- | --- |
+| ![经营总览](docs/screenshots/01-dashboard.png) | ![商品与 SKU](docs/screenshots/02-products.png) |
+| **订单履约** | **履约与售后** |
+| ![订单履约](docs/screenshots/03-orders.png) | ![履约与售后](docs/screenshots/04-operations.png) |
+| **会员与营销** | **经营分析** |
+| ![会员与营销](docs/screenshots/05-membership.png) | ![经营分析](docs/screenshots/06-analytics.png) |
+
+## 适合谁使用
+
+- **社区团购和本地生活商户**：管理商品、订单、自提、配送、会员复购和售后。
+- **微信小程序开发团队**：复用多租户、登录、支付、退款、订阅消息和移动端能力。
+- **SaaS 软件商与交付团队**：以模块化后端、管理台和小程序代码作为客户项目底座。
+- **独立开发者**：学习完整的 Spring Boot + Vue 3 + uni-app 多租户交易系统。
+
+## 核心场景
+
+- **商品与库存**：多级分类、SKU、仓库库存、上下架、搜索、库存调整和低库存筛选。
+- **交易与履约**：购物车、订单、优惠券、Mock/真实微信支付、退款、发货、自提核销和售后。
+- **会员与增长**：会员等级、积分、标签、精准营销、拼团、榜单、推荐和秒杀。
+- **经营与治理**：多门店 RBAC、租户套餐、审计、风控、隐私授权、通知中心、对账和经营分析。
+
+## 技术架构
 
 | 目录 | 作用 |
 | --- | --- |
-| `wcs-admin/` | Spring Boot 启动入口、生产首启、开发种子数据、仪表盘 |
-| `wcs-common/` | 统一响应、异常处理和分页模型 |
-| `wcs-framework/` | JWT、安全过滤链、租户访问控制和敏感配置加密 |
-| `wcs-system/` | 租户、员工账号、会员、审计、租户级微信配置 |
-| `wcs-commerce/` | 商品、库存、购物车、订单、优惠券、支付端口、售后 |
-| `wcs-engagement/` | 团购、问卷、预约、社区、自提点、配送和佣金 |
-| `wcs-wechat/` | 微信登录、订阅消息、JSAPI 支付、退款回调和 Outbox |
-| `wcs-ui/` | Vue 3 + Vite + TypeScript 管理台 |
-| `wcs-mobile/` | uni-app + Vue 3，支持 H5 和微信小程序 |
-| `deploy/Caddyfile` | 域名、自动 TLS、管理台和移动端 H5 反向代理 |
+| wcs-admin/ | Spring Boot 启动入口、生产首启、开发种子数据、仪表盘 |
+| wcs-common/ | 统一响应、异常处理和分页模型 |
+| wcs-framework/ | JWT、安全过滤链、租户访问控制和敏感配置加密 |
+| wcs-system/ | 租户、员工账号、会员、审计、租户级微信配置 |
+| wcs-commerce/ | 商品、库存、购物车、订单、优惠券、支付端口、售后 |
+| wcs-engagement/ | 团购、问卷、预约、社区、自提点、配送和佣金 |
+| wcs-wechat/ | 微信登录、订阅消息、JSAPI 支付、退款回调和 Outbox |
+| wcs-ui/ | Vue 3 + Vite + TypeScript 管理台 |
+| wcs-mobile/ | uni-app + Vue 3，支持 H5 和微信小程序 |
+| deploy/Caddyfile | 域名、自动 TLS、管理台和移动端 H5 反向代理 |
 
-## 服务器部署
+后端使用 Java 21、Spring Boot 3.3、MySQL 8、Redis、Flyway 和 Hibernate；前端使用 Vue 3、Vite、Element Plus 与 uni-app。生产部署使用 Docker Compose 和 Caddy，敏感租户配置使用 AES-GCM 加密，交易与外部回调使用幂等状态机和 Outbox。
 
-### 1. 准备服务器
+## 文档导航
 
-- 一台可运行 Docker Engine 和 Docker Compose v2 的 Linux 服务器，建议 2 核 4 GB 内存以上。
-- 一个已经解析到服务器的域名。
-- 防火墙开放 TCP `80`、`443`，以及 UDP `443`。
-- 微信小程序正式环境使用 HTTPS 域名，不要直接使用服务器 IP。
-
-### 2. 配置环境变量
-
-```bash
-git clone https://github.com/datouy/wechat-saas.git
-cd wechat-saas
-cp .env.example .env
-```
-
-编辑 `.env`，至少修改：
-
-```dotenv
-APP_DOMAIN=sass.example.com
-APP_CORS_ALLOWED_ORIGINS=https://sass.example.com
-APP_DEFAULT_TENANT=t-default
-
-MYSQL_DATABASE=wechat_saas
-MYSQL_USER=wechat
-MYSQL_PASSWORD=使用长随机密码
-MYSQL_ROOT_PASSWORD=另一个长随机密码
-
-APP_JWT_SECRET=至少32字节的随机JWT密钥
-APP_SECURITY_SECRET_ENCRYPTION_KEY=至少32字节的另一个随机密钥
-
-APP_BOOTSTRAP_PLATFORM_USERNAME=platform
-APP_BOOTSTRAP_PLATFORM_PASSWORD=至少12位初始平台管理员密码
-APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME=平台管理员
-
-APP_WECHAT_REAL_PAYMENT_ENABLED=false
-```
-
-可用 `openssl rand -base64 48` 分别生成 JWT 密钥和配置加密密钥，数据库密码可独立生成。真实 `.env` 已被 Git 忽略。
-
-### 3. 启动
-
-```bash
-docker compose up -d --build
-docker compose ps
-```
-
-首次启动会依次完成：
-
-1. 启动 MySQL 和 Redis。
-2. Flyway 在空库执行全部迁移。
-3. 生产模式关闭演示种子数据和 Swagger。
-4. 使用 `APP_BOOTSTRAP_PLATFORM_*` 创建首个平台管理员。
-5. Caddy 申请 HTTPS 证书并代理管理台、API 和移动端 H5。
-
-访问地址：
-
-- 管理台：`https://你的域名/`
-- 移动端 H5：`https://你的域名/mobile/`
-- 健康检查：`https://你的域名/api/actuator/health` 不可直接访问；容器内使用 `http://127.0.0.1:8080/actuator/health/readiness`。
-
-平台管理员首次登录后应进入“账号安全”修改密码。确认修改成功后，可以从 `.env` 删除 `APP_BOOTSTRAP_PLATFORM_PASSWORD`；系统检测到已有启用中的平台管理员后不会再次执行初始化。
-
-不要在已上线的空库上保持默认初始化密码，也不要重新删除平台管理员后继续使用公开密码启动。
-
-### 4. 创建商户
-
-1. 使用平台管理员登录管理台。
-2. 打开“租户管理”，创建商户并填写负责人账号和密码。
-3. 商户负责人使用租户标识、用户名和密码登录。
-4. 负责人在“员工账号”中创建 `MANAGER` 或 `FULFILLMENT` 账号。
-5. 每个员工使用独立账号，不共享负责人密码。
-
-平台管理员可以停用或关闭租户，商户负责人可以停用员工账号并重置员工密码。系统会阻止负责人停用自己，并阻止租户失去最后一名启用中的负责人。
+- [生产部署](#生产部署)
+- [真实微信支付](#真实微信支付)
+- [微信小程序](#微信小程序)
+- [本地开发](#本地开发)
+- [账号与安全](#账号与安全)
+- [运维](#运维)
+- [验证与测试](#验证)
 
 ## 商品运营与增长
 
@@ -279,6 +271,82 @@ APP_SMS_HTTP_SIGN_NAME=邻里团
 
 物流、电子面单和短信在凭据未配置时默认使用 Mock，不会把测试轨迹或 Mock 短信当作真实第三方结果。
 
+## 生产部署
+
+### 1. 准备服务器
+
+- 一台可运行 Docker Engine 和 Docker Compose v2 的 Linux 服务器，建议 2 核 4 GB 内存以上。
+- 一个已经解析到服务器的域名。
+- 防火墙开放 TCP `80`、`443`，以及 UDP `443`。
+- 微信小程序正式环境使用 HTTPS 域名，不要直接使用服务器 IP。
+
+### 2. 配置环境变量
+
+```bash
+git clone https://github.com/datouy/wechat-saas.git
+cd wechat-saas
+cp .env.example .env
+```
+
+编辑 `.env`，至少修改：
+
+```dotenv
+APP_DOMAIN=sass.example.com
+APP_CORS_ALLOWED_ORIGINS=https://sass.example.com
+APP_DEFAULT_TENANT=t-default
+
+MYSQL_DATABASE=wechat_saas
+MYSQL_USER=wechat
+MYSQL_PASSWORD=使用长随机密码
+MYSQL_ROOT_PASSWORD=另一个长随机密码
+
+APP_JWT_SECRET=至少32字节的随机JWT密钥
+APP_SECURITY_SECRET_ENCRYPTION_KEY=至少32字节的另一个随机密钥
+
+APP_BOOTSTRAP_PLATFORM_USERNAME=platform
+APP_BOOTSTRAP_PLATFORM_PASSWORD=至少12位初始平台管理员密码
+APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME=平台管理员
+
+APP_WECHAT_REAL_PAYMENT_ENABLED=false
+```
+
+可用 `openssl rand -base64 48` 分别生成 JWT 密钥和配置加密密钥，数据库密码可独立生成。真实 `.env` 已被 Git 忽略。
+
+### 3. 启动
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+首次启动会依次完成：
+
+1. 启动 MySQL 和 Redis。
+2. Flyway 在空库执行全部迁移。
+3. 生产模式关闭演示种子数据和 Swagger。
+4. 使用 `APP_BOOTSTRAP_PLATFORM_*` 创建首个平台管理员。
+5. Caddy 申请 HTTPS 证书并代理管理台、API 和移动端 H5。
+
+访问地址：
+
+- 管理台：`https://你的域名/`
+- 移动端 H5：`https://你的域名/mobile/`
+- 健康检查：`https://你的域名/api/actuator/health` 不可直接访问；容器内使用 `http://127.0.0.1:8080/actuator/health/readiness`。
+
+平台管理员首次登录后应进入“账号安全”修改密码。确认修改成功后，可以从 `.env` 删除 `APP_BOOTSTRAP_PLATFORM_PASSWORD`；系统检测到已有启用中的平台管理员后不会再次执行初始化。
+
+不要在已上线的空库上保持默认初始化密码，也不要重新删除平台管理员后继续使用公开密码启动。
+
+### 4. 创建商户
+
+1. 使用平台管理员登录管理台。
+2. 打开“租户管理”，创建商户并填写负责人账号和密码。
+3. 商户负责人使用租户标识、用户名和密码登录。
+4. 负责人在“员工账号”中创建 `MANAGER` 或 `FULFILLMENT` 账号。
+5. 每个员工使用独立账号，不共享负责人密码。
+
+平台管理员可以停用或关闭租户，商户负责人可以停用员工账号并重置员工密码。系统会阻止负责人停用自己，并阻止租户失去最后一名启用中的负责人。
+
 ## 真实微信支付
 
 ### 全局开关
@@ -366,14 +434,14 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mys
 开发环境默认数据库连接为：
 
 ```text
-jdbc:mysql://127.0.0.1:3306/wechat_saas
+jdbc:mysql://127.0.0.1:3308/wechat_saas
 ```
 
-开发覆盖文件只把 MySQL、Redis 和后端端口绑定到 `127.0.0.1`，并开启演示种子数据。生产 Compose 不暴露数据库端口。
+`application.yml` 默认连接本机 MySQL 8 的 `3308` 端口。开发覆盖文件只把容器 MySQL、Redis 和后端端口绑定到 `127.0.0.1`，并开启演示种子数据；容器内后端仍通过 Compose 服务名连接 MySQL。生产 Compose 不暴露数据库端口。
 
 ### 后端
 
-开发后端随上面的 Compose 命令启动。需要直接在 IDE 或本机运行 Java 时，先确保 `3306` 和 `6379` 可用，再执行：
+开发后端随上面的 Compose 命令启动。需要直接在 IDE 或本机运行 Java 时，先确保 MySQL 8 的 `3308` 和 Redis 的 `6379` 可用，再执行：
 
 ```bash
 mvn -DskipTests package

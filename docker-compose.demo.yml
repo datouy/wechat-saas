@@ -1,0 +1,118 @@
+name: wechat-saas-demo
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: wechat_saas
+      MYSQL_USER: wechat
+      MYSQL_PASSWORD: wechat_saas_demo
+      MYSQL_ROOT_PASSWORD: root_demo_password
+      TZ: Asia/Shanghai
+    volumes:
+      - demo-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks: [demo]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - demo-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [demo]
+
+  wcs-admin:
+    build:
+      context: .
+      dockerfile: wcs-admin/Dockerfile
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/wechat_saas?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: wechat
+      SPRING_DATASOURCE_PASSWORD: wechat_saas_demo
+      APP_REDIS_ENABLED: "true"
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      APP_SEED_ENABLED: "true"
+      APP_BOOTSTRAP_ENABLED: "false"
+      APP_CORS_ALLOWED_ORIGINS: http://localhost:15173,http://127.0.0.1:15173,http://localhost:15174,http://127.0.0.1:15174
+      APP_STORAGE_PROVIDER: local
+      APP_STORAGE_LOCAL_DIR: /tmp/wechat-saas-assets
+      APP_PUBLIC_URL: http://127.0.0.1:15173
+      APP_WECHAT_MOCK: "true"
+      APP_WECHAT_REAL_PAYMENT_ENABLED: "false"
+      APP_LOGISTICS_PROVIDER: mock
+      APP_SMS_PROVIDER: mock
+      APP_JWT_SECRET: demo-only-jwt-secret-change-before-production
+      APP_SECURITY_SECRET_ENCRYPTION_KEY: demo-only-encryption-key-change-before-production
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 45s
+    networks: [demo]
+
+  wcs-ui:
+    build: ./wcs-ui
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:15173:80"
+    depends_on:
+      wcs-admin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [demo]
+
+  wcs-mobile:
+    build:
+      context: ./wcs-mobile
+      args:
+        VITE_BASE: /
+        VITE_API_BASE: /api
+        VITE_DEFAULT_TENANT: t-default
+        VITE_ALLOW_MOCK_LOGIN: "true"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:15174:80"
+    depends_on:
+      wcs-admin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [demo]
+
+volumes:
+  demo-mysql-data:
+  demo-redis-data:
+
+networks:
+  demo:
+    driver: bridge
