@@ -65,6 +65,7 @@ PowerShell 使用 `./scripts/start-demo.ps1`。脚本只在首次运行时生成
 | wcs-ui/ | Vue 3 + Vite + TypeScript 管理台 |
 | wcs-mobile/ | uni-app + Vue 3，支持 H5 和微信小程序 |
 | deploy/Caddyfile | 域名、自动 TLS、管理台和移动端 H5 反向代理 |
+| sql/ | Flyway 数据库版本脚本，打包时映射到后端 `classpath:db/migration` |
 
 后端使用 Java 21、Spring Boot 3.3、MySQL 8、Redis、Flyway 和 Hibernate；前端使用 Vue 3、Vite、Element Plus 与 uni-app。生产部署使用 Docker Compose 和 Caddy，敏感租户配置使用 AES-GCM 加密，交易与外部回调使用幂等状态机和 Outbox。
 
@@ -573,7 +574,7 @@ docker compose up -d
 docker compose exec wcs-admin curl -fsS http://127.0.0.1:8080/actuator/health/readiness
 ```
 
-升级前先备份数据库。Flyway 会在新后端启动时执行增量迁移。不要修改已经在生产执行过的旧迁移文件，应新增 `V10__...sql` 等版本。
+升级前先备份数据库。Flyway 会在新后端启动时执行增量迁移。SQL 脚本统一放在根目录 `sql/`，打包时由 Maven 映射到 `classpath:db/migration`。不要修改已经在生产执行过的旧迁移文件，应新增 `V24__...sql` 等版本。
 
 ## 验证
 

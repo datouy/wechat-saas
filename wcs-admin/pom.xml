@@ -35,6 +35,15 @@
   </dependencies>
   <build>
     <finalName>wcs-admin</finalName>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/../sql</directory>
+        <targetPath>db/migration</targetPath>
+      </resource>
+    </resources>
     <plugins>
       <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
     </plugins>
