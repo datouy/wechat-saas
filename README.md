@@ -11,8 +11,6 @@
 **面向社区团购、门店自提和小程序会员经营的 Spring Boot + Vue 3 多租户 SaaS。**<br>
 商品、订单、微信支付、核销履约、会员营销和经营分析，一套系统完成。
 
-![邻里团经营台演示](docs/demo.gif)
-
 ## 一键体验
 
 只需要 Docker 和 Docker Compose v2。演示环境不依赖 MinIO、Caddy、公网域名或外部账号，启动后自动执行数据库迁移并生成商品、会员、订单和营销样例数据。演示密码由脚本随机生成并写入已被 Git 忽略的 `.env.demo`。
@@ -38,16 +36,6 @@ PowerShell 使用 `./scripts/start-demo.ps1`。脚本只在首次运行时生成
 演示环境默认使用 Mock 微信登录、Mock 支付、本地素材存储和 Mock 物流/短信，服务只绑定 `127.0.0.1`。停止环境使用 `docker compose --env-file .env.demo -f docker-compose.demo.yml down`；恢复初始数据时再加 `-v` 并删除 `.env.demo`。
 
 > 当前不提供公网在线 Demo。上述 Docker 演示环境与仓库源码一致，可在本机完整复现下单、支付、核销和经营分析流程。
-
-## 核心页面
-
-| 经营总览 | 商品与 SKU |
-| --- | --- |
-| ![经营总览](docs/screenshots/01-dashboard.png) | ![商品与 SKU](docs/screenshots/02-products.png) |
-| **订单履约** | **履约与售后** |
-| ![订单履约](docs/screenshots/03-orders.png) | ![履约与售后](docs/screenshots/04-operations.png) |
-| **会员与营销** | **经营分析** |
-| ![会员与营销](docs/screenshots/05-membership.png) | ![经营分析](docs/screenshots/06-analytics.png) |
 
 ## 适合谁使用
 
