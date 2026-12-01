@@ -2,6 +2,8 @@ node_modules/
 **/node_modules/
 wcs-ui/dist/
 wcs-mobile/dist/
+wcs-ui/test-results/
+wcs-ui/playwright-report/
 **/target/
 .env
 .env.*

@@ -10,6 +10,8 @@ management:
       show-details: never
 
 app:
+  production:
+    strict: ${APP_PRODUCTION_STRICT:true}
   bootstrap:
     enabled: true
     platform-code: ${APP_BOOTSTRAP_PLATFORM_CODE:t-platform}

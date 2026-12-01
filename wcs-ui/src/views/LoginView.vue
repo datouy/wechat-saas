@@ -7,11 +7,17 @@ const router = useRouter()
 const auth = useAuthStore()
 const loading = ref(false)
 const error = ref('')
+const demo = {
+  tenantCode: String(import.meta.env.VITE_DEMO_TENANT || ''),
+  username: String(import.meta.env.VITE_DEMO_USERNAME || ''),
+  password: String(import.meta.env.VITE_DEMO_PASSWORD || '')
+}
 const showDevHint = import.meta.env.DEV
+  && Boolean(demo.tenantCode && demo.username && demo.password)
 const form = reactive({
-  tenantCode: showDevHint ? 't-default' : '',
-  username: showDevHint ? 'admin' : '',
-  password: showDevHint ? 'admin123' : ''
+  tenantCode: showDevHint ? demo.tenantCode : '',
+  username: showDevHint ? demo.username : '',
+  password: showDevHint ? demo.password : ''
 })
 
 async function submit() {
@@ -54,7 +60,7 @@ async function submit() {
         <span>密码</span>
         <input v-model="form.password" type="password" autocomplete="current-password" required />
       </label>
-      <p v-if="showDevHint" class="login-hint">开发演示：t-default / admin / admin123<br />平台：t-platform / platform / platform123</p>
+      <p v-if="showDevHint" class="login-hint">开发演示账号来自本机环境变量，密码不会写入前端构建产物。</p>
       <p v-if="error" class="form-error">{{ error }}</p>
       <button class="button primary full" type="submit" :disabled="loading">{{ loading ? '正在进入…' : '登录' }}</button>
     </form>

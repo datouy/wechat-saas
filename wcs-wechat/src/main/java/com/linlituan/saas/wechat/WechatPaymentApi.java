@@ -142,7 +142,7 @@ public class WechatPaymentApi {
         }
     }
 
-    public JsonNode verifyNotify(HttpHeaders headers, String rawBody) {
+    public VerifiedNotification verifyNotify(HttpHeaders headers, String rawBody) {
         String timestamp = header(headers, "wechatpay-timestamp");
         String nonce = header(headers, "wechatpay-nonce");
         String signature = header(headers, "wechatpay-signature");
@@ -167,7 +167,15 @@ public class WechatPaymentApi {
             try {
                 verifySignature(config.publicKey(), timestamp, nonce, rawBody, signature);
                 JsonNode envelope = objectMapper.readTree(rawBody);
-                return objectMapper.readTree(decrypt(config.apiV3Key(), envelope.path("resource")));
+                JsonNode payload = objectMapper.readTree(decrypt(config.apiV3Key(), envelope.path("resource")));
+                if (!required(config.mchId(), "商户号").equals(payload.path("mchid").asText())) {
+                    continue;
+                }
+                String appId = payload.path("appid").asText("");
+                if (!appId.isBlank() && !required(config.appId(), "AppID").equals(appId)) {
+                    continue;
+                }
+                return new VerifiedNotification(config.tenantId(), config.mchId(), payload);
             } catch (ApiException ex) {
                 throw ex;
             } catch (Exception ignored) {
@@ -324,5 +332,8 @@ public class WechatPaymentApi {
     }
 
     public record RefundResponse(String status, String refundId) {
+    }
+
+    public record VerifiedNotification(Long tenantId, String merchantId, JsonNode payload) {
     }
 }

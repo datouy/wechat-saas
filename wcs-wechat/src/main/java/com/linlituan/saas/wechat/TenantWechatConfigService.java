@@ -1,10 +1,12 @@
 package com.linlituan.saas.wechat;
 
 import com.linlituan.saas.security.SecretCipherService;
+import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.tenant.TenantWechatConfig;
 import com.linlituan.saas.tenant.TenantWechatConfigRepository;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -45,7 +47,7 @@ public class TenantWechatConfigService {
     }
 
     private RuntimeConfig runtime(TenantWechatConfig config) {
-        return new RuntimeConfig(config.getAppId(), cipher.decrypt(config.getAppSecretCipher()),
+        return new RuntimeConfig(config.getTenantId(), config.getAppId(), cipher.decrypt(config.getAppSecretCipher()),
                 config.getMchId(), cipher.decrypt(config.getApiV3KeyCipher()),
                 cipher.decrypt(config.getPrivateKeyCipher()), config.getSerialNo(),
                 cipher.decrypt(config.getPublicKeyCipher()), config.getPublicKeyId(), config.getNotifyUrl(),
@@ -58,7 +60,18 @@ public class TenantWechatConfigService {
         TenantWechatConfig config = getOrCreate(tenantId);
         if (request.appId() != null) config.setAppId(trim(request.appId(), 64));
         if (request.appSecret() != null) config.setAppSecretCipher(cipher.encrypt(trim(request.appSecret(), 1024)));
-        if (request.mchId() != null) config.setMchId(trim(request.mchId(), 64));
+        if (request.mchId() != null) {
+            String mchId = optionalTrim(request.mchId(), 64);
+            if (mchId != null) {
+                configs.findByMchId(mchId)
+                        .filter(existing -> !existing.getId().equals(config.getId()))
+                        .ifPresent(existing -> {
+                            throw new ApiException(HttpStatus.CONFLICT, "WECHAT_MCH_EXISTS",
+                                    "该微信支付商户号已绑定其他租户");
+                        });
+            }
+            config.setMchId(mchId);
+        }
         if (request.apiV3Key() != null) config.setApiV3KeyCipher(cipher.encrypt(trim(request.apiV3Key(), 1024)));
         if (request.privateKey() != null) config.setPrivateKeyCipher(cipher.encrypt(request.privateKey()));
         if (request.serialNo() != null) config.setSerialNo(trim(request.serialNo(), 128));
@@ -81,7 +94,12 @@ public class TenantWechatConfigService {
         return trimmed.substring(0, Math.min(max, trimmed.length()));
     }
 
-    public record RuntimeConfig(String appId, String appSecret, String mchId, String apiV3Key,
+    private String optionalTrim(String value, int max) {
+        String trimmed = trim(value, max);
+        return trimmed == null || trimmed.isBlank() ? null : trimmed;
+    }
+
+    public record RuntimeConfig(Long tenantId, String appId, String appSecret, String mchId, String apiV3Key,
                                 String privateKey, String serialNo, String publicKey, String publicKeyId,
                                 String notifyUrl, String subscribeTemplatesJson, boolean mock, boolean paymentEnabled) {
     }

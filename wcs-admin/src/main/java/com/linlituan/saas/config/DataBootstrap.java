@@ -93,7 +93,8 @@ public class DataBootstrap implements ApplicationRunner {
         admin.setDisplayName("经营管理员");
         admin.setRole("OWNER");
         admin.setStatus("ACTIVE");
-        admin.setPasswordHash(passwordEncoder.encode("admin123"));
+        admin.setPasswordHash(passwordEncoder.encode(seedPassword("app.seed.admin-password",
+                "APP_SEED_ADMIN_PASSWORD")));
         users.save(admin);
 
         ProductCategory vegetables = new ProductCategory();
@@ -210,9 +211,19 @@ public class DataBootstrap implements ApplicationRunner {
             platformAdmin.setDisplayName("平台管理员");
             platformAdmin.setRole("PLATFORM_ADMIN");
             platformAdmin.setStatus("ACTIVE");
-            platformAdmin.setPasswordHash(passwordEncoder.encode("platform123"));
+            platformAdmin.setPasswordHash(passwordEncoder.encode(seedPassword("app.seed.platform-password",
+                    "APP_SEED_PLATFORM_PASSWORD")));
             users.save(platformAdmin);
         }
+    }
+
+    private String seedPassword(String property, String environmentName) {
+        String password = environment.getProperty(property, "");
+        if (password.length() < 12 || "admin123".equals(password) || "platform123".equals(password)) {
+            throw new IllegalStateException("演示账号密码必须通过 " + environmentName
+                    + " 设置，且长度至少为 12 位");
+        }
+        return password;
     }
 
     private Member member(Long tenantId, String openid, String nickname, String phone,

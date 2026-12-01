@@ -100,7 +100,14 @@ public class OrderController {
     @com.linlituan.saas.common.RequirePermission("order.manage")
     public ApiResponse<OrderDtos.OrderView> pay(@PathVariable Long id) {
         assertScope(id);
-        return ApiResponse.ok(toView(service.pay(TenantContext.require().tenantId(), id)));
+        Long tenantId = TenantContext.require().tenantId();
+        Order order = orders.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
+        if (!"MOCK".equals(order.getPaymentMode()) && !"WECHAT_MOCK".equals(order.getPaymentMode())) {
+            throw new ApiException(HttpStatus.CONFLICT, "REAL_PAYMENT_REQUIRED",
+                    "真实支付订单必须通过微信支付结果确认");
+        }
+        return ApiResponse.ok(toView(service.pay(tenantId, id)));
     }
 
     @PostMapping("/{id}/deliver")

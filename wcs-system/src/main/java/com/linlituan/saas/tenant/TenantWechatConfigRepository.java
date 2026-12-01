@@ -7,5 +7,6 @@ import java.util.List;
 
 public interface TenantWechatConfigRepository extends JpaRepository<TenantWechatConfig, Long> {
     Optional<TenantWechatConfig> findByTenantId(Long tenantId);
+    Optional<TenantWechatConfig> findByMchId(String mchId);
     List<TenantWechatConfig> findByPublicKeyId(String publicKeyId);
 }

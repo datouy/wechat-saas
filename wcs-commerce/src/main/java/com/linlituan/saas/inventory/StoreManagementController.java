@@ -65,6 +65,7 @@ public class StoreManagementController {
     @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
     public ApiResponse<StoreManagementService.WarehouseView> updateWarehouse(
             @PathVariable Long id, @RequestBody StoreManagementService.WarehouseRequest request) {
+        assertStore(service.warehouseStoreId(TenantContext.require().tenantId(), id));
         assertStore(request == null ? null : request.storeId());
         return ApiResponse.ok(service.saveWarehouse(TenantContext.require().tenantId(), id, request));
     }

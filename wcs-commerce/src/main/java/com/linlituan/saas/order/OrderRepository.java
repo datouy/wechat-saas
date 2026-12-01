@@ -28,6 +28,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     java.util.List<Order> findByTenantIdAndMemberIdOrderByCreatedAtDesc(Long tenantId, Long memberId);
     java.util.List<Order> findByTenantIdAndPaidAtBetween(Long tenantId, Instant from, Instant to);
     Optional<Order> findByOrderNo(String orderNo);
+    Optional<Order> findByTenantIdAndOrderNo(Long tenantId, String orderNo);
     Optional<Order> findByTenantIdAndPickupCode(Long tenantId, String pickupCode);
     java.util.List<Order> findTop100ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(String status, Instant createdAt);
 

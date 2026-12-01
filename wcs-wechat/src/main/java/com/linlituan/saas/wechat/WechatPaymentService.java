@@ -84,7 +84,7 @@ public class WechatPaymentService {
         return Map.of("orderId", orderId, "status", query.tradeState());
     }
 
-    public JsonNode verifyNotify(HttpHeaders headers, String rawBody) {
+    public WechatPaymentApi.VerifiedNotification verifyNotify(HttpHeaders headers, String rawBody) {
         return paymentApi.verifyNotify(headers, rawBody);
     }
 

@@ -16,6 +16,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: ""
       APP_SEED_ENABLED: "true"
+      APP_SEED_ADMIN_PASSWORD: ${APP_SEED_ADMIN_PASSWORD:?请设置本机开发管理员密码}
+      APP_SEED_PLATFORM_PASSWORD: ${APP_SEED_PLATFORM_PASSWORD:?请设置本机开发平台管理员密码}
       APP_BOOTSTRAP_ENABLED: "false"
       APP_CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175
     ports:

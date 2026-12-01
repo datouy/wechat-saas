@@ -14,6 +14,7 @@ public interface OrderRefundRepository extends JpaRepository<OrderRefund, Long> 
     List<OrderRefund> findByTenantIdAndOrderIdOrderByCreatedAtDesc(Long tenantId, Long orderId);
     Optional<OrderRefund> findByTenantIdAndIdempotencyKey(Long tenantId, String idempotencyKey);
     Optional<OrderRefund> findByRefundNo(String refundNo);
+    Optional<OrderRefund> findByTenantIdAndRefundNo(Long tenantId, String refundNo);
     List<OrderRefund> findTop50ByStatusOrderByCreatedAtAsc(String status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
