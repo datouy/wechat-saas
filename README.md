@@ -15,24 +15,27 @@
 
 ## 一键体验
 
-只需要 Docker 和 Docker Compose v2。演示环境不依赖 MinIO、Caddy、公网域名或外部账号，启动后自动执行数据库迁移并生成商品、会员、订单和营销样例数据。
+只需要 Docker 和 Docker Compose v2。演示环境不依赖 MinIO、Caddy、公网域名或外部账号，启动后自动执行数据库迁移并生成商品、会员、订单和营销样例数据。演示密码由脚本随机生成并写入已被 Git 忽略的 `.env.demo`。
 
 ~~~bash
 git clone https://github.com/datouy/wechat-saas.git
 cd wechat-saas
-docker compose -f docker-compose.demo.yml up --build
+chmod +x scripts/start-demo.sh
+./scripts/start-demo.sh
 ~~~
+
+PowerShell 使用 `./scripts/start-demo.ps1`。脚本只在首次运行时生成密码；再次执行会复用 `.env.demo`，避免演示数据与登录密码不一致。
 
 首次构建完成并等待健康检查通过后，访问：
 
-| 入口 | 地址 | 演示账号 |
+| 入口 | 地址 | 登录说明 |
 | --- | --- | --- |
-| 管理台 | <http://127.0.0.1:15173> | 租户 t-default / admin / admin123 |
-| 移动端 H5 | <http://127.0.0.1:15174> | 租户 t-default / admin / admin123 |
-| 平台管理 | <http://127.0.0.1:15173> | 租户 t-platform / platform / platform123 |
+| 管理台 | <http://127.0.0.1:15173> | 租户 `t-default`，用户名 `admin`，密码由启动脚本输出 |
+| 移动端 H5 | <http://127.0.0.1:15174> | 与本地演示后台共用会员数据 |
+| 平台管理 | <http://127.0.0.1:15173> | 租户 `t-platform`，用户名 `platform`，密码由启动脚本输出 |
 | 后端 API | <http://127.0.0.1:18080> | 健康检查 <http://127.0.0.1:18080/actuator/health/readiness> |
 
-演示环境默认使用 Mock 微信登录、Mock 支付、本地素材存储和 Mock 物流/短信。停止环境使用 docker compose -f docker-compose.demo.yml down；需要恢复初始演示数据时使用 docker compose -f docker-compose.demo.yml down -v 后重新启动。
+演示环境默认使用 Mock 微信登录、Mock 支付、本地素材存储和 Mock 物流/短信，服务只绑定 `127.0.0.1`。停止环境使用 `docker compose --env-file .env.demo -f docker-compose.demo.yml down`；恢复初始数据时再加 `-v` 并删除 `.env.demo`。
 
 > 当前不提供公网在线 Demo。上述 Docker 演示环境与仓库源码一致，可在本机完整复现下单、支付、核销和经营分析流程。
 
@@ -213,7 +216,7 @@ docker compose -f docker-compose.demo.yml up --build
 
 ### 物流与扫码核销
 
-- 物流适配器默认使用 `mock`，生产可切换 `kuaidi100`，配置后支持实时轨迹查询和电子面单创建。
+- 开发演示可使用 `mock` 物流适配器；生产严格门禁要求切换 `kuaidi100` 并配置实时轨迹查询和电子面单凭据。
 - 电子面单创建成功会直接写入订单物流公司和单号并进入配送中；轨迹同步按节点时间去重。
 - 管理台新增 `/staff-verify` 扫码工作台，支持手机后置相机识别二维码和手工输入自提码。
 
@@ -256,20 +259,49 @@ MINIO_ROOT_USER=使用独立用户名
 MINIO_ROOT_PASSWORD=使用长随机密码
 MINIO_BUCKET=wechat-saas-assets
 
-APP_LOGISTICS_PROVIDER=mock
-APP_LOGISTICS_KUAIDI100_CUSTOMER=
-APP_LOGISTICS_KUAIDI100_KEY=
-APP_LOGISTICS_WAYBILL_PARTNER_ID=
-APP_LOGISTICS_WAYBILL_PARTNER_KEY=
-APP_LOGISTICS_WAYBILL_TEMPLATE_ID=
+APP_LOGISTICS_PROVIDER=kuaidi100
+APP_LOGISTICS_KUAIDI100_CUSTOMER=真实客户号
+APP_LOGISTICS_KUAIDI100_KEY=真实查询密钥
+APP_LOGISTICS_WAYBILL_PARTNER_ID=真实电子面单合作方ID
+APP_LOGISTICS_WAYBILL_PARTNER_KEY=真实电子面单密钥
+APP_LOGISTICS_WAYBILL_TEMPLATE_ID=真实面单模板ID
 
-APP_SMS_PROVIDER=mock
-APP_SMS_HTTP_ENDPOINT=
-APP_SMS_HTTP_TOKEN=
+APP_SMS_PROVIDER=http
+APP_SMS_HTTP_ENDPOINT=https://真实短信网关地址
+APP_SMS_HTTP_TOKEN=真实短信网关令牌
 APP_SMS_HTTP_SIGN_NAME=邻里团
 ```
 
-物流、电子面单和短信在凭据未配置时默认使用 Mock，不会把测试轨迹或 Mock 短信当作真实第三方结果。
+生产环境不再默认使用 Mock。物流、电子面单和短信凭据缺失时，严格门禁会阻止生产启动。
+
+## 生产上线门禁
+
+仓库把“可演示”和“可生产”拆成两条路径。`prod` Profile 默认启用严格门禁，出现以下任一情况会拒绝启动：
+
+- 演示种子数据仍被启用，或 JWT、配置加密、数据库仍使用短密钥、示例值或默认密码。
+- CORS 使用通配符，对象存储公开地址不是 HTTPS。
+- 微信登录仍是 Mock，或真实微信支付总开关未启用。
+- 短信、快递查询或电子面单仍使用 Mock，或生产凭据缺失。
+
+严格门禁只能证明配置没有明显降级，不能代替真实商户联调。正式上线前必须在目标网络完成并留存以下验收记录：
+
+- 真实小程序登录，以及商户号、AppID、APIv3 密钥、商户证书、支付公钥的联调。
+- 支付成功回调从公网进入，重复通知和乱序通知不会重复加积分、扣库存或释放优惠券。
+- 支付成功、关闭、部分退款、全额退款和异常退款的状态查询与通知闭环。
+- 订阅消息模板审核与发送结果、短信签名与模板审核、快递查询与电子面单回传。
+- 退款后库存、积分、优惠券、营销占用和财务台账的核对结果。
+
+运营主体还需在上线前完成隐私政策与授权清单、营销用语和价格展示复核、发票与售后规则、消费者权益说明和小程序类目审核。这些事项需要由实际经营主体确认，代码无法替代。
+
+### 容量与高可用
+
+仓库提供可重复执行的容量测试入口，但不会伪造服务器承载数字。`docker-compose.yml` 是单机试点基线；需要高可用时应把 MySQL、Redis 和对象存储迁到托管或多副本服务，在负载均衡后运行多个无状态 API 实例，并用目标规格机器完成容量测试后再对外承诺 SLA。
+
+- `tests/load/k6-smoke.js`：登录、看板、商品和订单查询的阶梯压测。
+- `tests/load/k6-payment-notify.js`：使用 5 分钟内捕获的真实签名回调做重复通知吞吐测试。
+- 默认阈值要求 HTTP 失败率低于 1%，普通查询 P95 小于 800 ms、P99 小于 1500 ms，回调 P95 小于 500 ms、P99 小于 1000 ms。
+
+只有压测报告记录机器规格、数据库规格、数据集、持续时长、VU 数、订单量、回调 TPS、错误率和延迟后，才能把结果作为容量结论。
 
 ## 生产部署
 
@@ -307,7 +339,8 @@ APP_BOOTSTRAP_PLATFORM_USERNAME=platform
 APP_BOOTSTRAP_PLATFORM_PASSWORD=至少12位初始平台管理员密码
 APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME=平台管理员
 
-APP_WECHAT_REAL_PAYMENT_ENABLED=false
+APP_PRODUCTION_STRICT=true
+APP_WECHAT_REAL_PAYMENT_ENABLED=true
 ```
 
 可用 `openssl rand -base64 48` 分别生成 JWT 密钥和配置加密密钥，数据库密码可独立生成。真实 `.env` 已被 Git 忽略。
@@ -323,7 +356,7 @@ docker compose ps
 
 1. 启动 MySQL 和 Redis。
 2. Flyway 在空库执行全部迁移。
-3. 生产模式关闭演示种子数据和 Swagger。
+3. 生产模式关闭演示种子数据和 Swagger，并执行安全门禁。
 4. 使用 `APP_BOOTSTRAP_PLATFORM_*` 创建首个平台管理员。
 5. Caddy 申请 HTTPS 证书并代理管理台、API 和移动端 H5。
 
@@ -422,12 +455,24 @@ npm run build:mp-weixin
 
 产物目录：`wcs-mobile/dist/build/mp-weixin`。在微信公众平台把 `https://你的域名` 配置为合法 request 域名，并完成小程序登录与支付权限配置。
 
+本地若要验证真实微信开发者工具中的登录与订单页，可先启动演示栈，再使用官方 `miniprogram-automator` 冒烟脚本。该脚本需要已登录的微信开发者工具，因此不适合在无界面的 CI Runner 中伪造通过：
+
+```bash
+cd wcs-mobile
+VITE_API_BASE=http://127.0.0.1:18080/api VITE_ALLOW_MOCK_LOGIN=true npm run build:mp-weixin
+WECHAT_DEVTOOLS_CLI="/Applications/wechatwebdevtools.app/Contents/MacOS/cli" npm run e2e:mp-weixin
+```
+
+Windows 将 `WECHAT_DEVTOOLS_CLI` 指向 `cli.bat` 的绝对路径。真实商户联调时还必须关闭 `VITE_ALLOW_MOCK_LOGIN`，使用微信 `uni.login` 返回的 code 完成同一流程。
+
 ## 本地开发
 
 ### MySQL 与 Redis
 
 ```bash
 cp .env.example .env
+export APP_SEED_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+export APP_SEED_PLATFORM_PASSWORD="$(openssl rand -hex 24)"
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mysql redis wcs-admin
 ```
 
@@ -448,12 +493,14 @@ mvn -DskipTests package
 java -jar wcs-admin/target/wcs-admin.jar
 ```
 
-开发种子数据只在非生产模式且 `APP_SEED_ENABLED=true` 时创建：
+开发种子数据只在非生产模式且 `APP_SEED_ENABLED=true` 时创建。必须显式提供随机演示密码：
 
 - 商户：`t-default`
-- 商户管理员：`admin / admin123`
+- 商户管理员：`admin`，密码来自 `APP_SEED_ADMIN_PASSWORD`
 - 平台：`t-platform`
-- 平台管理员：`platform / platform123`
+- 平台管理员：`platform`，密码来自 `APP_SEED_PLATFORM_PASSWORD`
+
+两项密码都不得少于 12 位。生产 Compose 将种子数据关闭，且严格门禁会再次拒绝演示种子。
 
 生产 Profile 会关闭这些账号、Swagger 和默认密钥。
 
@@ -549,6 +596,33 @@ cd ../wcs-mobile && npm ci && npm run build:h5 && npm run build:mp-weixin
 cd .. && cp .env.example .env && docker compose config
 ```
 
+浏览器 E2E 使用真实管理台和真实后端，需先启动演示栈：
+
+```bash
+cd wcs-ui
+npm ci
+npx playwright install chromium
+E2E_BASE_URL=http://127.0.0.1:15173 E2E_PASSWORD="$DEMO_ADMIN_PASSWORD" npm run e2e
+```
+
+容量测试需要安装 k6：
+
+```bash
+k6 run -e BASE_URL=http://127.0.0.1:18080 -e ADMIN_PASSWORD="$DEMO_ADMIN_PASSWORD" tests/load/k6-smoke.js
+```
+
+重复支付回调测试必须使用刚捕获且签名仍有效的通知，`WECHAT_*` 请求头和原始请求体均来自同一次真实请求：
+
+```bash
+k6 run -e BASE_URL=https://你的域名 \
+  -e NOTIFY_BODY="$NOTIFY_BODY" \
+  -e WECHAT_TIMESTAMP="$WECHAT_TIMESTAMP" \
+  -e WECHAT_NONCE="$WECHAT_NONCE" \
+  -e WECHAT_SIGNATURE="$WECHAT_SIGNATURE" \
+  -e WECHAT_SERIAL="$WECHAT_SERIAL" \
+  tests/load/k6-payment-notify.js
+```
+
 后端集成测试覆盖：
 
 - 管理端、会员端和平台端角色越权。
@@ -559,14 +633,18 @@ cd .. && cp .env.example .env && docker compose config
 - 下单幂等、优惠券、库存、积分、团购和预约容量。
 - 租户微信密钥加密和 Outbox 消费。
 - 真实支付未配置时拒绝直接确认订单。
+- 管理端不能人工确认真实微信支付订单。
+- 支付和退款通知按验签租户与商户号绑定订单。
+- 重复支付/退款回调不会重复累计积分或恢复库存。
+- 并发下单争抢最后一件库存时只允许一单成功。
 - 异步退款在成功回调后才恢复库存和积分。
 - 多级分类、SKU、图文详情、同商品多 SKU 购物车和服务端搜索。
 - 拼团按已支付人数成团、邀请/参团限制、重复购买拦截和超时自动退款。
 - 浏览、加购、购买、复购行为以及热榜、推荐和商品榜。
 - 会员折扣与包邮结算、收藏、评价、活动库存释放、成交口径和支付对账差异。
-- 秒杀队列、门店数据范围、通知中心、隐私授权、换货流程和微信官方账单比对。
+- 秒杀队列、门店数据范围、跨门店仓库迁移拦截、通知中心、隐私授权、换货流程和微信官方账单比对。
 
-GitHub Actions 还会执行 Compose 配置校验、镜像构建、空库首启、健康检查和平台管理员登录冒烟测试。
+GitHub Actions 还会执行 Compose 配置校验、镜像构建、空库首启、健康检查、平台管理员登录冒烟测试和 Playwright 浏览器 E2E。
 
 ## 常见问题
 
