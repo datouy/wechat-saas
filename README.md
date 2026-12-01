@@ -65,7 +65,7 @@ PowerShell 使用 `./scripts/start-demo.ps1`。脚本只在首次运行时生成
 | wcs-ui/ | Vue 3 + Vite + TypeScript 管理台 |
 | wcs-mobile/ | uni-app + Vue 3，支持 H5 和微信小程序 |
 | deploy/Caddyfile | 域名、自动 TLS、管理台和移动端 H5 反向代理 |
-| sql/ | Flyway 数据库版本脚本，打包时映射到后端 `classpath:db/migration` |
+| sql/ | 唯一一份完整数据库初始化脚本，打包时映射到后端 `classpath:db/migration` |
 
 后端使用 Java 21、Spring Boot 3.3、MySQL 8、Redis、Flyway 和 Hibernate；前端使用 Vue 3、Vite、Element Plus 与 uni-app。生产部署使用 Docker Compose 和 Caddy，敏感租户配置使用 AES-GCM 加密，交易与外部回调使用幂等状态机和 Outbox。
 
@@ -96,7 +96,7 @@ PowerShell 使用 `./scripts/start-demo.ps1`。脚本只在首次运行时生成
 ### 搜索索引
 
 - H2 和开发环境使用 `search_text` 模糊搜索。
-- MySQL 生产环境通过 Flyway Java 迁移自动创建中文 `ngram` FULLTEXT 索引。
+- 商品关键词搜索使用数据库兼容的 `LIKE` 查询，初始化脚本可同时用于 MySQL 和测试数据库。
 - 商品列表同时建立了租户、分类、上下架、价格、销量和创建时间组合索引。
 
 ### 拼团团次
@@ -574,7 +574,9 @@ docker compose up -d
 docker compose exec wcs-admin curl -fsS http://127.0.0.1:8080/actuator/health/readiness
 ```
 
-升级前先备份数据库。Flyway 会在新后端启动时执行增量迁移。SQL 脚本统一放在根目录 `sql/`，打包时由 Maven 映射到 `classpath:db/migration`。不要修改已经在生产执行过的旧迁移文件，应新增 `V24__...sql` 等版本。
+升级前先备份数据库。SQL 脚本统一放在根目录 `sql/`，当前仅保留完整的 `V1__init.sql` 初始化版本；以后确有结构升级时再新增 `V2__...sql` 等增量脚本。
+
+本次已将早期多版本迁移合并为单一初始化脚本。已经执行过旧版 `V1` 至 `V23` 的本地数据库不能直接复用旧 Flyway 历史；请先备份，再重建数据库。全新环境直接启动即可执行唯一的 `V1__init.sql`。
 
 ## 验证
 

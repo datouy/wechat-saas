@@ -44,20 +44,15 @@ public class ProductSearchService {
         if (onSaleFilter != null) from.append(" and p.on_sale = :onSaleFilter");
         if (lowStock) from.append(" and p.stock <= 10");
         if (!categoryIds.isEmpty()) from.append(" and p.category_id in (:categoryIds)");
-        boolean mysql = isMysql();
-        boolean fulltext = mysql && normalizedKeyword.codePointCount(0, normalizedKeyword.length()) >= 2;
         if (!normalizedKeyword.isBlank()) {
-            if (fulltext) from.append(" and MATCH(p.search_text) AGAINST (:keyword IN NATURAL LANGUAGE MODE)");
-            else from.append(" and lower(p.search_text) like :keywordLike");
+            from.append(" and lower(p.search_text) like :keywordLike");
         }
 
         String order = switch (sort == null ? "sales_desc" : sort) {
             case "price_asc" -> "p.price_cent asc, p.sales desc, p.created_at desc";
             case "price_desc" -> "p.price_cent desc, p.sales desc, p.created_at desc";
             case "newest" -> "p.created_at desc";
-            case "relevance" -> fulltext
-                    ? "MATCH(p.search_text) AGAINST (:keyword IN NATURAL LANGUAGE MODE) desc, p.sales desc"
-                    : "p.sales desc, p.created_at desc";
+            case "relevance" -> "p.sales desc, p.created_at desc";
             default -> "p.sales desc, p.created_at desc";
         };
 
@@ -68,8 +63,7 @@ public class ProductSearchService {
         if (!categoryIds.isEmpty()) params.put("categoryIds", new ArrayList<>(categoryIds));
         if (onSaleFilter != null) params.put("onSaleFilter", onSaleFilter);
         if (!normalizedKeyword.isBlank()) {
-            params.put(fulltext ? "keyword" : "keywordLike",
-                    fulltext ? normalizedKeyword : "%" + normalizedKeyword.toLowerCase() + "%");
+            params.put("keywordLike", "%" + normalizedKeyword.toLowerCase() + "%");
         }
         bind(countQuery, params);
         bind(dataQuery, params);
@@ -86,13 +80,4 @@ public class ProductSearchService {
         params.forEach(query::setParameter);
     }
 
-    private boolean isMysql() {
-        try {
-            return entityManager.unwrap(org.hibernate.Session.class)
-                    .doReturningWork(connection -> connection.getMetaData().getDatabaseProductName().toLowerCase())
-                    .contains("mysql");
-        } catch (Exception ex) {
-            return false;
-        }
-    }
 }
