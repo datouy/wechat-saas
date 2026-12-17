@@ -57,6 +57,7 @@ public class AuthService {
         String addressKey = "ip:" + (clientAddress == null ? "unknown" : clientAddress);
         loginGuard.assertAllowed(accountKey, 5, Duration.ofMinutes(15));
         loginGuard.assertAllowed(addressKey, 25, Duration.ofMinutes(10));
+        if (!PasswordPolicy.fitsBcrypt(request.password())) throw invalidCredentials();
         Tenant tenant;
         try {
             tenant = tenantService.requireByCode(request.tenantCode().trim());
@@ -115,13 +116,12 @@ public class AuthService {
         TenantContext.Context context = TenantContext.require();
         UserAccount user = users.findByIdAndTenantIdForUpdate(context.userId(), context.tenantId())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "ACCOUNT_UNAVAILABLE", "账号不存在"));
-        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+        if (!PasswordPolicy.fitsBcrypt(request.currentPassword())
+                || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CURRENT_PASSWORD", "当前密码不正确");
         }
         String next = request.newPassword() == null ? "" : request.newPassword();
-        if (next.length() < 8) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_TOO_SHORT", "新密码至少 8 位");
-        }
+        PasswordPolicy.requireStrong(next);
         if (passwordEncoder.matches(next, user.getPasswordHash())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_UNCHANGED", "新密码不能与当前密码相同");
         }
@@ -164,7 +164,8 @@ public class AuthService {
     @Transactional
     public AuthDtos.MfaStatus disableMfa(AuthDtos.MfaDisableRequest request) {
         UserAccount user = requirePlatformAdminForUpdate();
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (!PasswordPolicy.fitsBcrypt(request.password())
+                || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "CURRENT_PASSWORD", "当前密码不正确");
         }
         String secret = cipher.decrypt(user.getMfaSecretCipher());

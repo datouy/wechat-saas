@@ -1,6 +1,9 @@
 server:
   port: 8080
   shutdown: graceful
+  forward-headers-strategy: native
+  tomcat:
+    max-swallow-size: 15MB
 
 spring:
   application:
@@ -32,6 +35,10 @@ spring:
     redis:
       repositories:
         enabled: false
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 10MB
 
 management:
   prometheus:
@@ -65,6 +72,8 @@ app:
     secret-encryption-key: dev-only-secret-encryption-key-change-me-now
   redis:
     enabled: false
+  observability:
+    metrics-token: ${APP_OBSERVABILITY_METRICS_TOKEN:}
   outbox:
     poll-ms: 15000
   notification:

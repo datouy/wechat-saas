@@ -255,6 +255,8 @@ a { color: inherit; text-decoration: none; }
 .field { display: grid; gap: 6px; margin-bottom: 13px; color: var(--muted); font-size: 10px; }
 .field input { min-height: 42px; padding: 0 12px; border: 1px solid var(--stroke); border-radius: 13px; background: rgba(255,255,255,.5); color: var(--ink); outline: none; }
 .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(196,91,60,.13); }
+.remember-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 14px; color: var(--muted); font-size: 11px; cursor: pointer; }
+.remember-row input { width: 15px; height: 15px; accent-color: var(--accent); }
 .login-hint { margin: 10px 0 14px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.3); color: var(--muted); font-size: 10px; text-align: center; }
 
 .command-layer { position: fixed; inset: 0; z-index: 90; padding: 14vh 18px 0; display: grid; place-items: start center; background: rgba(30,19,16,.42); backdrop-filter: blur(9px); }

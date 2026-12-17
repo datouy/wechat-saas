@@ -138,7 +138,7 @@ onShow(load)
   <view class="page-pad">
     <view class="eyebrow">订单中心</view>
     <view class="page-title">我的订单</view>
-    <view v-if="error" class="error-line">{{ error }}</view>
+    <view v-if="error" class="error-line">{{ error }}<button class="retry-inline" @click="load">重新加载</button></view>
     <view v-if="loading" class="loading glass">正在加载…</view>
     <view v-else-if="orders.length === 0" class="loading glass">还没有订单，去社区好物看看吧。</view>
     <view v-else class="list">
@@ -186,6 +186,7 @@ onShow(load)
 .item-bottom { color: #7d685e; font-size: 19rpx; }
 .loading, .error-line { margin-top: 22rpx; padding: 30rpx; text-align: center; color: #7d685e; font-size: 22rpx; }
 .error-line { border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; }
+.retry-inline { min-height: 56rpx; margin-left: 16rpx; padding: 0 20rpx; border-radius: 999rpx; background: rgba(255,255,255,.56); color: #9f3f32; font-size: 20rpx; }
 .order-actions { display: flex; align-items: center; gap: 14rpx; }
 .pay-button { min-height: 56rpx; padding: 0 20rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 20rpx; }
 .discount-line { display: flex; flex-wrap: wrap; gap: 12rpx; color: #a7462e; font-size: 19rpx; }

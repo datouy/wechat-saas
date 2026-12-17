@@ -1,4 +1,4 @@
-import axios, { type InternalAxiosRequestConfig } from 'axios'
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type {
   ApiEnvelope, AppointmentRow, AppointmentServiceRow, AuditRow, CategoryNode, CouponRow, CouponTemplateRow,
   DashboardData, FormRow, FormStatsRow, GroupBuyRow, InventoryAdjustmentRow, LoginResult,
@@ -41,14 +41,41 @@ async function refreshAccessToken() {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       const refreshToken = localStorage.getItem('wechat_saas_refresh_token')
-      if (!refreshToken) throw new Error('登录状态已失效')
-      const response = await rawClient.post<ApiEnvelope<TokenRefreshResult>>('/auth/refresh', { refreshToken })
-      if (!response.data.success || !response.data.data) throw new Error(response.data.message || '登录状态已失效')
-      saveTokens(response.data.data)
-      return response.data.data.token
+      if (!refreshToken) {
+        clearSession()
+        throw new Error('登录状态已失效，请重新登录')
+      }
+      try {
+        const response = await rawClient.post<ApiEnvelope<TokenRefreshResult>>('/auth/refresh', { refreshToken })
+        if (!response.data.success || !response.data.data) {
+          clearSession()
+          throw new Error(response.data.message || '登录状态已失效，请重新登录')
+        }
+        saveTokens(response.data.data)
+        return response.data.data.token
+      } catch (error) {
+        if (axios.isAxiosError(error) && [401, 403].includes(error.response?.status || 0)) {
+          clearSession()
+          throw new Error('登录状态已失效，请重新登录')
+        }
+        throw toFriendlyError(error)
+      }
     })().finally(() => { refreshPromise = null })
   }
   return refreshPromise
+}
+
+function toFriendlyError(error: unknown): Error {
+  if (!axios.isAxiosError(error)) return error instanceof Error ? error : new Error('请求失败，请稍后重试')
+  const requestError = error as AxiosError<ApiEnvelope<unknown>>
+  const serverMessage = requestError.response?.data?.message
+  if (serverMessage) return new Error(serverMessage)
+  if (!requestError.response) {
+    return new Error(requestError.code === 'ECONNABORTED' || /timeout/i.test(requestError.message)
+      ? '请求超时，请检查网络后重试' : '网络连接失败，请检查网络后重试')
+  }
+  return new Error((requestError.response.status || 0) >= 500
+    ? '服务暂时不可用，请稍后重试' : '请求失败，请稍后重试')
 }
 
 client.interceptors.request.use(config => {
@@ -69,11 +96,11 @@ client.interceptors.response.use(response => response, async error => {
       const token = await refreshAccessToken()
       request.headers.Authorization = 'Bearer ' + token
       return client(request)
-    } catch {
-      clearSession()
+    } catch (refreshError) {
+      return Promise.reject(toFriendlyError(refreshError))
     }
   }
-  return Promise.reject(error)
+  return Promise.reject(toFriendlyError(error))
 })
 
 async function unwrap<T>(promise: Promise<{ data: ApiEnvelope<T> }>): Promise<T> {

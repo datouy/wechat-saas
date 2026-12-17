@@ -187,7 +187,7 @@ onShow(load)
       <picker :range="typeNames" @change="chooseType"><view class="picker-row">售后类型：{{ label('afterSaleType', form.type) }}</view></picker>
       <input v-model="form.reason" placeholder="说明售后原因" maxlength="300" />
       <view v-if="needsAmount && selectedOrder" class="amount-tip">最多可退 {{ money(refundableCent(selectedOrder)) }}，留空将按剩余可退金额申请</view>
-      <input v-if="needsAmount" v-model="form.desiredAmountYuan" type="digit" placeholder="售后金额（元）" />
+      <input v-if="needsAmount" v-model="form.desiredAmountYuan" type="digit" maxlength="12" placeholder="售后金额（元）" />
       <button :disabled="submitting" @click="submit">{{ submitting ? '正在提交…' : '提交申请' }}</button>
     </view>
     <view class="list">
@@ -204,7 +204,7 @@ onShow(load)
         <text v-if="item.status === 'PENDING' && cancellingId !== item.id" class="cancel" @click="cancel(item)">取消申请</text>
         <text v-else-if="cancellingId === item.id" class="cancel">正在取消…</text>
         <button v-if="item.status === 'WAIT_RETURN'" class="return-button" @click="openReturn(item)">填写退货物流</button>
-        <view v-if="returningId === item.id" class="return-form"><input v-model="returnForm.company" placeholder="退货物流公司" /><input v-model="returnForm.trackingNo" placeholder="退货物流单号" /><button :disabled="returnSubmitting" @click="submitReturn(item)">{{ returnSubmitting ? '正在提交…' : '提交退货物流' }}</button></view>
+        <view v-if="returningId === item.id" class="return-form"><input v-model="returnForm.company" maxlength="50" placeholder="退货物流公司" /><input v-model="returnForm.trackingNo" maxlength="64" placeholder="退货物流单号" /><button :disabled="returnSubmitting" @click="submitReturn(item)">{{ returnSubmitting ? '正在提交…' : '提交退货物流' }}</button></view>
       </view>
     </view>
   </view>

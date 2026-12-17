@@ -368,6 +368,7 @@ docker compose ps
 | <code>MYSQL_*</code> | 数据库名、普通账号和两组独立强密码 |
 | <code>APP_JWT_SECRET</code> | 至少 32 字节的 JWT 签名密钥 |
 | <code>APP_SECURITY_SECRET_ENCRYPTION_KEY</code> | 至少 32 字节的租户敏感配置加密密钥 |
+| <code>APP_OBSERVABILITY_METRICS_TOKEN</code> | Prometheus 抓取令牌；至少 24 位随机字符。留空时仅平台管理员 JWT 可读取指标 |
 | <code>APP_BOOTSTRAP_PLATFORM_*</code> | 空库首启时创建平台管理员 |
 | MinIO 配置 | 生产素材存储账号、密码和 Bucket |
 | 物流与短信配置 | 生产不允许使用 Mock，需要真实服务凭据 |
@@ -383,7 +384,7 @@ docker compose ps
 
 生产模式会拒绝示例密钥、默认密码、演示种子、Mock 登录、Mock 支付、Mock 物流和 Mock 短信等明显不安全的配置。完整环境变量、HTTPS、首启管理员、备份和排障步骤见 [生产部署指南](docs/deployment.md)。
 
-备份和恢复使用 <code>scripts/backup.sh</code>、<code>scripts/restore.sh</code>，会生成 manifest 和逐文件 checksum，并在恢复前自动创建安全备份。后端在 Compose 内网提供 Prometheus 指标，生产日志使用 JSON 并支持 <code>X-Request-Id</code> 关联。
+备份和恢复使用 <code>scripts/backup.sh</code>、<code>scripts/restore.sh</code>，会生成 manifest 和逐文件 checksum，并在恢复前自动创建安全备份。后端在 Compose 内网提供受令牌保护的 Prometheus 指标，生产日志使用 JSON 并支持 <code>X-Request-Id</code> 关联。管理台与移动端由 Nginx 提供压缩、静态资源长期缓存、CSP 与安全响应头，API 响应默认禁止浏览器缓存。
 
 ## 测试与验证
 
@@ -393,7 +394,7 @@ cd wcs-ui && npm ci && npm run check
 cd ../wcs-mobile && npm ci && npm run build:h5 && npm run build:mp-weixin
 ~~~
 
-Docker 演示栈运行后，可以进一步验证真实管理台登录、商品与订单查询、自提核销和浏览器流程。
+Docker 演示栈运行后，可以进一步验证真实管理台登录、商品与订单查询、自提核销和浏览器流程。本机已有 Chromium 时，可通过 <code>E2E_CHROMIUM_EXECUTABLE</code> 指定浏览器路径，避免测试运行器重复下载。
 
 GitHub Actions 会检查后端测试、前端构建、Shell 脚本、Compose 配置、后端启动、健康检查、平台管理员登录、依赖审查、SBOM 和 Trivy 漏洞扫描。
 
@@ -435,6 +436,7 @@ wechat-saas/
 - [本地开发](docs/development.md)
 - [微信与小程序接入](docs/wechat.md)
 - [生产部署](docs/deployment.md)
+- [2026-12-18 优化与验证记录](docs/optimization-2026-12-18.md)
 
 ## 常见问题
 

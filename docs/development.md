@@ -188,6 +188,17 @@ cd .. && docker compose config
 
 管理台浏览器流程可以在演示栈启动后运行。先安装测试浏览器，再设置演示后台地址和管理员密码。
 
+~~~powershell
+cd wcs-ui
+$env:E2E_BASE_URL = "http://127.0.0.1:15173"
+$env:E2E_TENANT = "t-default"
+$env:E2E_USERNAME = "admin"
+$env:E2E_PASSWORD = "演示管理员密码"
+npm run e2e
+~~~
+
+如果本机已经安装 Chromium，可额外设置 <code>E2E_CHROMIUM_EXECUTABLE</code> 指向浏览器可执行文件，测试会直接复用它。会员 H5 在开发模式会自动使用本机后端与 <code>t-default</code> 租户；生产构建未显式设置 <code>VITE_API_BASE</code> 时默认请求同源 <code>/api</code>，不会回落到访客本机的 <code>127.0.0.1</code>。
+
 ## 清理开发环境
 
 停止容器但保留数据：

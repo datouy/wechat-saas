@@ -7,6 +7,7 @@ const conversation = ref(null)
 const content = ref('')
 const sending = ref(false)
 const loading = ref(true)
+const error = ref('')
 const scrollTarget = ref('')
 let timer = null
 
@@ -16,12 +17,14 @@ function time(value) {
 
 async function load(silent = false) {
   if (!silent) loading.value = true
+  error.value = ''
   try {
     conversation.value = await api.serviceConversation()
     await nextTick()
     const messages = conversation.value?.messages || []
     scrollTarget.value = messages.length ? 'msg-' + messages[messages.length - 1].id : ''
   } catch (err) {
+    error.value = err.message || '客服消息加载失败'
     if (!silent) uni.showToast({ title: err.message || '客服加载失败', icon: 'none' })
   } finally {
     loading.value = false
@@ -53,12 +56,13 @@ onUnload(() => clearInterval(timer))
 
 <template>
   <view class="page-pad service-page">
-    <view class="topline"><view><view class="eyebrow">邻里服务</view><view class="page-title">在线客服</view></view><view class="online"><view class="online-dot"></view> 在线</view></view>
+    <view class="topline"><view><view class="eyebrow">邻里服务</view><view class="page-title">在线客服</view></view><view class="online" :class="{ offline: !!error }"><view class="online-dot"></view> {{ error ? '连接异常' : '在线' }}</view></view>
     <view class="hint">关于订单、自提、配送和售后的消息都会保存在这里。</view>
+    <view v-if="error" class="error-line">{{ error }}<button @click="load()">重新加载</button></view>
     <view class="chat glass">
       <scroll-view scroll-y class="messages" :scroll-into-view="scrollTarget" scroll-with-animation>
         <view v-if="loading" class="empty">正在连接客服…</view>
-        <view v-else-if="!conversation?.messages?.length" class="empty">你好，有什么可以帮你？发一条消息开始咨询吧。</view>
+        <view v-else-if="!error && !conversation?.messages?.length" class="empty">你好，有什么可以帮你？发一条消息开始咨询吧。</view>
         <view v-for="message in conversation?.messages || []" :id="'msg-' + message.id" :key="message.id" :class="['message', message.senderType === 'MEMBER' ? 'mine' : '']">
           <view class="bubble">{{ message.content }}</view><text>{{ message.senderType === 'ADMIN' ? '客服' : '我' }} · {{ time(message.createdAt) }}</text>
         </view>
@@ -74,6 +78,10 @@ onUnload(() => clearInterval(timer))
 .page-title { font-family: Georgia, "Songti SC", serif; font-size: 50rpx; }
 .online { margin-top: 16rpx; display: flex; align-items: center; gap: 8rpx; color: #4e8d63; font-size: 20rpx; }
 .online-dot { width: 10rpx; height: 10rpx; border-radius: 50%; background: #4e9f64; }
+.online.offline { color: #9f3f32; }
+.online.offline .online-dot { background: #c65d4b; }
+.error-line { margin-top: 16rpx; padding: 18rpx 22rpx; border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; font-size: 21rpx; }
+.error-line button { min-height: 54rpx; margin-left: 14rpx; padding: 0 18rpx; border-radius: 999rpx; background: rgba(255,255,255,.56); color: #9f3f32; font-size: 19rpx; }
 .hint { margin-top: 10rpx; color: #7d685e; font-size: 21rpx; }
 .chat { margin-top: 24rpx; padding: 20rpx; }
 .messages { height: 880rpx; }

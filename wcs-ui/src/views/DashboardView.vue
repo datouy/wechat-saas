@@ -115,7 +115,7 @@ onMounted(async () => {
             <li><span>02</span><div><strong>看一眼低库存商品</strong><small>为明天的社区团购补货。</small></div></li>
             <li><span>03</span><div><strong>回访高价值会员</strong><small>用积分和优惠券激活复购。</small></div></li>
           </ol>
-          <div class="soft-note">数据来自 Java + MySQL 后端，按当前租户实时查询。</div>
+          <div class="soft-note">金额单位为人民币元，经营数据按当前商户范围实时更新。</div>
         </aside>
       </section>
     </template>

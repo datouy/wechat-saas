@@ -20,10 +20,12 @@ import com.linlituan.saas.coupon.CouponRepository;
 import com.linlituan.saas.coupon.CouponService;
 import com.linlituan.saas.coupon.CouponTemplate;
 import com.linlituan.saas.coupon.CouponTemplateRepository;
+import com.linlituan.saas.finance.PaymentReconciliationService;
 import com.linlituan.saas.groupbuy.GroupBuyDtos;
 import com.linlituan.saas.groupbuy.GroupBuyService;
 import com.linlituan.saas.groupbuy.GroupBuyExpiryWorker;
 import com.linlituan.saas.groupbuy.GroupBuySessionRepository;
+import com.linlituan.saas.inventory.StoreManagementService;
 import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.order.MemberOrderDtos;
@@ -49,6 +51,8 @@ import com.linlituan.saas.security.TenantContext;
 import com.linlituan.saas.tenant.Tenant;
 import com.linlituan.saas.tenant.TenantRepository;
 import com.linlituan.saas.tenant.TenantWechatConfigRepository;
+import com.linlituan.saas.tenant.Store;
+import com.linlituan.saas.tenant.StoreRepository;
 import com.linlituan.saas.wechat.NotificationOutbox;
 import com.linlituan.saas.wechat.NotificationOutboxRepository;
 import com.linlituan.saas.wechat.NotificationOutboxWorker;
@@ -105,6 +109,7 @@ class SaasIntegrationTest {
     @Autowired private CouponTemplateRepository couponTemplates;
     @Autowired private CouponRepository coupons;
     @Autowired private CouponService couponService;
+    @Autowired private PaymentReconciliationService reconciliation;
     @Autowired private GroupBuyService groupBuyService;
     @Autowired private GroupBuyExpiryWorker groupBuyExpiryWorker;
     @Autowired private GroupBuySessionRepository groupBuySessions;
@@ -117,6 +122,8 @@ class SaasIntegrationTest {
     @Autowired private NotificationOutboxRepository outbox;
     @Autowired private NotificationOutboxWorker outboxWorker;
     @Autowired private WechatPaymentService wechatPayments;
+    @Autowired private StoreManagementService storeManagement;
+    @Autowired private StoreRepository stores;
 
     @AfterEach
     void clearContext() {
@@ -204,6 +211,82 @@ class SaasIntegrationTest {
         ApiException error = assertThrows(ApiException.class,
                 () -> wechatPayments.pay(tenant.getId(), member.getId(), order.getId()));
         assertEquals("PAYMENT_DISABLED", error.getCode());
+    }
+
+    @Test
+    void ownerCannotManuallyConfirmARealWechatPayment() throws Exception {
+        Tenant tenant = tenant("manual-pay-tenant", "ACTIVE");
+        Member member = member(tenant, "manual-pay-openid");
+        UserAccount owner = user(tenant, "manual-pay-owner", "OWNER");
+        PickupPoint point = pickup(tenant);
+        Product product = product(tenant, "真实支付门禁商品", 5);
+        wechatConfigs.update(tenant.getId(), new TenantWechatConfigService.UpdateRequest(
+                null, null, null, null, null, null, null, null, null, null, false, true));
+        setMemberContext(member, tenant);
+        Order order = orderService.createForMember(tenant.getId(), member.getId(),
+                new MemberOrderDtos.CreateRequest(List.of(new MemberOrderDtos.ItemRequest(product.getId(), null, 1)),
+                        "", null, null, "PICKUP", point.getId(), null, null), "manual-pay-idem");
+
+        String token = jwt.issue(owner.getId(), tenant.getId(), owner.getUsername(), owner.getRole());
+        mvc.perform(post("/api/admin/orders/" + order.getId() + "/pay")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REAL_PAYMENT_REQUIRED"));
+        assertEquals("PENDING", orders.findById(order.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void staffCannotMoveAnotherStoresWarehouseIntoTheirScope() throws Exception {
+        Tenant tenant = tenant("store-scope-tenant", "ACTIVE");
+        tenant.setMaxStores(2);
+        tenants.saveAndFlush(tenant);
+        var storeA = storeManagement.saveStore(tenant.getId(), null,
+                new StoreManagementService.StoreRequest("A", "门店 A", "地址 A", null, true, true));
+        var storeB = storeManagement.saveStore(tenant.getId(), null,
+                new StoreManagementService.StoreRequest("B", "门店 B", "地址 B", null, true, false));
+        var warehouseB = storeManagement.saveWarehouse(tenant.getId(), null,
+                new StoreManagementService.WarehouseRequest(storeB.id(), "B-WH", "B 仓", "B 仓地址", true, true));
+        UserAccount manager = user(tenant, "store-a-manager", "MANAGER");
+        manager.setStoreId(storeA.id());
+        users.saveAndFlush(manager);
+
+        String token = jwt.issue(manager.getId(), tenant.getId(), manager.getUsername(), manager.getRole());
+        mvc.perform(put("/api/admin/store-operations/warehouses/" + warehouseB.id())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"storeId\":" + storeA.id()
+                                + ",\"code\":\"B-WH\",\"name\":\"被迁移仓库\",\"enabled\":true}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_SCOPE"));
+    }
+
+    @Test
+    void duplicatePaymentAndRefundSettlementCallbacksAreIdempotent() {
+        Tenant tenant = tenant("duplicate-callback-tenant", "ACTIVE");
+        Member member = member(tenant, "duplicate-callback-openid");
+        PickupPoint point = pickup(tenant);
+        Product product = product(tenant, "回调幂等商品", 3);
+        setMemberContext(member, tenant);
+        Order order = orderService.createForMember(tenant.getId(), member.getId(),
+                new MemberOrderDtos.CreateRequest(List.of(new MemberOrderDtos.ItemRequest(product.getId(), null, 1)),
+                        "", null, null, "PICKUP", point.getId(), null, null), "duplicate-callback-order");
+
+        orderService.pay(tenant.getId(), order.getId());
+        orderService.pay(tenant.getId(), order.getId());
+        assertEquals(50L, members.findById(member.getId()).orElseThrow().getPoints());
+
+        OrderRefund refund = orderService.refund(tenant.getId(), order.getId(), null, "重复通知", "duplicate-refund");
+        orderService.confirmRefund(tenant.getId(), refund.getRefundNo(), true);
+        orderService.confirmRefund(tenant.getId(), refund.getRefundNo(), true);
+        assertEquals(0L, members.findById(member.getId()).orElseThrow().getPoints());
+        assertEquals(3, products.findById(product.getId()).orElseThrow().getStock());
+        assertEquals("REFUNDED", orders.findById(order.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void dailyReconciliationQueryRunsOnPortableSql() {
+        Tenant tenant = tenant("reconciliation-query-tenant", "ACTIVE");
+        assertTrue(reconciliation.daily(tenant.getId(), 7).isEmpty());
     }
 
     @Test
@@ -508,6 +591,20 @@ class SaasIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("REFRESH_INVALID"));
+    }
+
+    @Test
+    void oneWechatMerchantCannotBeBoundToMultipleTenants() {
+        Tenant tenantA = tenant("merchant-a", "ACTIVE");
+        Tenant tenantB = tenant("merchant-b", "ACTIVE");
+        wechatConfigs.update(tenantA.getId(), new TenantWechatConfigService.UpdateRequest(
+                null, null, "1900000109", null, null, null, null, null, null, null, false, true));
+
+        ApiException error = assertThrows(ApiException.class, () -> wechatConfigs.update(tenantB.getId(),
+                new TenantWechatConfigService.UpdateRequest(
+                        null, null, "1900000109", null, null, null, null, null, null, null, false, true)));
+
+        assertEquals("WECHAT_MCH_EXISTS", error.getCode());
     }
 
     private Tenant tenant(String code, String status) {

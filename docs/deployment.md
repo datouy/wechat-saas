@@ -165,15 +165,19 @@ docker compose logs -f --tail=200 gateway
 
 ## 11. 可观测性
 
-后端在 Docker 内网提供 Prometheus 指标，不映射公网端口：
+后端在 Docker 内网提供 Prometheus 指标，不映射公网端口。指标端点不再匿名开放，需要在 <code>.env</code> 设置至少 24 位随机字符的 <code>APP_OBSERVABILITY_METRICS_TOKEN</code>，抓取时携带 <code>X-Metrics-Token</code> 请求头：
 
 ~~~bash
-docker compose exec wcs-admin curl -fsS http://127.0.0.1:8080/actuator/prometheus
+docker compose exec wcs-admin sh -c 'curl -fsS -H "X-Metrics-Token: $APP_OBSERVABILITY_METRICS_TOKEN" http://127.0.0.1:8080/actuator/prometheus'
 ~~~
+
+未配置令牌时，仅携带平台管理员 JWT 的请求可以读取指标。直接匿名访问会返回 401。
 
 生产日志输出为 JSON，并通过 <code>X-Request-Id</code> 关联单次请求。反向代理或调用方可以提供合法请求 ID；缺失或格式不正确时，后端会生成新的 ID 并回传。
 
-Prometheus 应部署在可访问 Compose <code>backend</code> 网络的受控环境，抓取 <code>wcs-admin:8080/actuator/prometheus</code>。不要把该指标端口直接发布到公网。
+Prometheus 应部署在可访问 Compose <code>backend</code> 网络的受控环境，以相同请求头抓取 <code>wcs-admin:8080/actuator/prometheus</code>。不要把该指标端口直接发布到公网。
+
+管理台和会员 H5 的 Nginx 已统一启用 gzip、带哈希静态资源的长期缓存、CSP、点击劫持防护、MIME 类型保护与权限策略；Caddy 在 HTTPS 入口补充 HSTS。业务 API 返回 <code>Cache-Control: no-store</code>，避免账号、订单和退款数据被共享终端或中间缓存留存。
 
 ## 12. 备份
 

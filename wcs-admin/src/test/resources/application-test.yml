@@ -37,6 +37,8 @@ app:
     initial-delay-ms: 3600000
   seed:
     enabled: false
+    admin-password: test-admin-password-123
+    platform-password: test-platform-password-123
   wechat:
     mock: true
     subscribe-templates: "{}"

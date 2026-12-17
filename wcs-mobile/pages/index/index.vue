@@ -73,7 +73,8 @@ async function authorizeSubscriptions() {
 }
 
 async function load() {
-  if (!uni.getStorageSync('wechat_saas_token')) { goLogin(); return }
+  if (!uni.getStorageSync('wechat_saas_token')) { loading.value = false; goLogin(); return }
+  if (!storefront.value) loading.value = true
   error.value = ''
   try {
     const [hot, recommended, groups, ranking, home] = await Promise.all([
@@ -114,7 +115,7 @@ function openPost(post) { uni.navigateTo({ url: '/pages/content-post/content-pos
       <swiper-item v-for="banner in storefront.banners" :key="banner.id" @click="openBanner(banner)"><image :src="banner.imageUrl" mode="aspectFill" class="banner-image" /></swiper-item>
     </swiper>
     <view class="hero glass"><text class="hero-tag">今天，社区好物正在靠近</text><view class="hero-title">把新鲜和信任<br />一起送到家。</view><view class="hero-actions"><button class="primary-button" @click="goProducts">逛社区好物</button><button class="quiet-button" @click="openMarketing">限时活动</button><button class="quiet-button" @click="uni.switchTab({ url: '/pages/orders/orders' })">我的订单</button><button class="quiet-button" @click="openCart">购物车</button><button class="quiet-button" @click="authorizeSubscriptions">订阅提醒</button></view><view class="hero-orb">邻</view></view>
-    <view v-if="error" class="error-line">{{ error }}</view>
+    <view v-if="error" class="error-line">{{ error }}<button class="retry-inline" @click="load">重新加载</button></view>
     <view v-if="loading" class="loading glass">正在把社区好物装进玻璃盒…</view>
     <template v-else>
       <view v-if="storefront?.pages?.length || storefront?.posts?.length" class="editorial-strip">
@@ -168,5 +169,5 @@ function openPost(post) { uni.navigateTo({ url: '/pages/content-post/content-pos
 .product-grid { margin-top: 20rpx; display: grid; grid-template-columns: 1fr 1fr; gap: 16rpx; }.product-card { position: relative; padding: 24rpx; }.product-mark { width: 70rpx; height: 70rpx; display: grid; place-items: center; border-radius: 22rpx; background: rgba(196,91,60,.16); color: #a7462e; font-family: Georgia, serif; font-size: 30rpx; }.product-name { margin-top: 18rpx; font-size: 26rpx; font-weight: 700; }.product-desc { min-height: 58rpx; margin-top: 6rpx; color: #7d685e; font-size: 20rpx; line-height: 1.5; }.product-foot { margin-top: 18rpx; display: flex; align-items: baseline; justify-content: space-between; }.price { font-size: 30rpx; font-weight: 700; }.stock, .muted { color: #7d685e; font-size: 18rpx; }.rank-chip { position: absolute; right: 16rpx; top: 14rpx; width: 42rpx; height: 42rpx; display: grid; place-items: center; border-radius: 50%; background: #c45b3c; color: #fff; font-size: 19rpx; }
 .group-list { margin-top: 20rpx; display: grid; gap: 16rpx; }.group-card { padding: 24rpx; }.group-top, .group-foot, .session-row { display: flex; justify-content: space-between; align-items: center; gap: 14rpx; }.group-name { margin-top: 14rpx; font-size: 30rpx; font-weight: 700; }.group-desc { margin-top: 6rpx; color: #7d685e; font-size: 21rpx; }.session-row { margin-top: 14rpx; padding: 16rpx; border-radius: 20rpx; background: rgba(255,255,255,.36); }.session-row text { display: block; }.session-leader { font-size: 22rpx; font-weight: 700; }.session-actions { display: flex; gap: 8rpx; flex-wrap: wrap; justify-content: flex-end; }.mini-button { min-height: 54rpx; padding: 0 16rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 18rpx; }.mini-button.quiet, .mini-button.share { background: rgba(255,255,255,.5); color: #a7462e; }.group-foot { margin-top: 16rpx; }.join-button { min-height: 64rpx; padding: 0 24rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 22rpx; }
 .ranking-card { margin-top: 18rpx; padding: 18rpx 22rpx; }.ranking-row { display: grid; grid-template-columns: 42rpx 1fr auto; align-items: center; gap: 12rpx; padding: 14rpx 0; border-bottom: 1rpx solid rgba(255,255,255,.3); font-size: 22rpx; }.ranking-no { width: 34rpx; height: 34rpx; display: grid; place-items: center; border-radius: 10rpx; background: rgba(196,91,60,.15); color: #a7462e; font-size: 18rpx; }.ranking-empty { padding: 20rpx; text-align: center; }
-.loading { margin-top: 22rpx; padding: 40rpx; text-align: center; color: #7d685e; font-size: 22rpx; }.error-line { margin-top: 18rpx; padding: 18rpx 22rpx; border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; font-size: 22rpx; }
+.loading { margin-top: 22rpx; padding: 40rpx; text-align: center; color: #7d685e; font-size: 22rpx; }.error-line { margin-top: 18rpx; padding: 18rpx 22rpx; border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; font-size: 22rpx; }.retry-inline { min-height: 56rpx; margin-left: 16rpx; padding: 0 20rpx; border-radius: 999rpx; background: rgba(255,255,255,.52); color: #9f3f32; font-size: 20rpx; }
 </style>

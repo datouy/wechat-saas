@@ -62,7 +62,7 @@ onShow(load)
     <view class="page-title">收货地址</view>
     <view class="page-note">保存常用收货地址，结算时可快速选择。</view>
     <view v-if="loading" class="state glass">正在加载地址…</view>
-    <view v-else-if="error" class="state glass error">{{ error }}</view>
+    <view v-else-if="error" class="state glass error">{{ error }}<view><button class="retry" @click="load()">重新加载</button></view></view>
     <view v-else-if="!rows.length" class="state glass">还没有收货地址，先在下方添加一个吧。</view>
     <view class="list">
       <view v-for="item in rows" :key="item.id" class="item glass">
@@ -73,12 +73,12 @@ onShow(load)
     </view>
     <view class="form glass">
       <view class="section-label">新增地址</view>
-      <input v-model="form.receiverName" placeholder="收货人" />
+      <input v-model="form.receiverName" maxlength="40" placeholder="收货人" />
       <input v-model="form.phone" type="number" maxlength="11" placeholder="手机号" />
-      <input v-model="form.province" placeholder="省" />
-      <input v-model="form.city" placeholder="市" />
-      <input v-model="form.district" placeholder="区/县" />
-      <input v-model="form.detail" placeholder="详细地址" />
+      <input v-model="form.province" maxlength="40" placeholder="省" />
+      <input v-model="form.city" maxlength="40" placeholder="市" />
+      <input v-model="form.district" maxlength="40" placeholder="区/县" />
+      <input v-model="form.detail" maxlength="200" placeholder="详细地址" />
       <view class="switch-row"><view><view class="switch-label">设为默认地址</view><view class="switch-hint">结算时优先使用</view></view><switch :checked="form.isDefault" color="#c45b3c" @change="form.isDefault = $event.detail.value" /></view>
       <button :disabled="submitting" @click="create">{{ submitting ? '正在保存…' : '保存地址' }}</button>
     </view>
@@ -90,6 +90,7 @@ onShow(load)
 .page-note { margin-top: 8rpx; color: #7d685e; font-size: 21rpx; }
 .state { margin-top: 22rpx; padding: 36rpx; text-align: center; color: #7d685e; font-size: 22rpx; }
 .state.error { color: #9f3f32; background: rgba(163,59,47,.12); }
+.retry { margin-top: 20rpx; min-height: 64rpx; padding: 0 24rpx; border-radius: 999rpx; background: rgba(255,255,255,.56); color: #9f3f32; font-size: 21rpx; }
 .list { margin-top: 24rpx; display: grid; gap: 14rpx; }
 .item { padding: 24rpx; }
 .name { font-weight: 700; }

@@ -167,9 +167,7 @@ public class UserAdminService {
     }
 
     private void validatePassword(String password) {
-        if (password == null || password.length() < 8) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_TOO_SHORT", "密码至少 8 位");
-        }
+        PasswordPolicy.requireStrong(password);
     }
 
     private String trim(String value) {

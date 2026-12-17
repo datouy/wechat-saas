@@ -20,15 +20,19 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final ObjectProvider<AccessTokenStateChecker> stateChecker;
+    private final MetricsTokenAuthenticator metricsToken;
 
-    public JwtAuthenticationFilter(JwtService jwtService, ObjectProvider<AccessTokenStateChecker> stateChecker) {
+    public JwtAuthenticationFilter(JwtService jwtService, ObjectProvider<AccessTokenStateChecker> stateChecker,
+                                   MetricsTokenAuthenticator metricsToken) {
         this.jwtService = jwtService;
         this.stateChecker = stateChecker;
+        this.metricsToken = metricsToken;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        metricsToken.authenticate(request);
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header != null && header.startsWith("Bearer ")) {
             try {

@@ -18,6 +18,7 @@ const displayOriginal = computed(() => activeSku.value?.originalPriceCent ?? pro
 const displayStock = computed(() => Math.max(0, Number(activeSku.value?.stock ?? product.value?.stock ?? 0)))
 const canShowOriginal = computed(() => Number(displayOriginal.value) > Number(displayPrice.value))
 const purchaseAvailable = computed(() => !!product.value && displayStock.value > 0 && (!activeSku.value || activeSku.value.enabled !== false))
+let productId = null
 
 function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
@@ -79,9 +80,12 @@ watch(displayStock, stock => {
   if (stock > 0) quantity.value = Math.min(Math.max(1, quantity.value), stock)
 })
 
-onLoad(async options => {
+async function load() {
+  if (!productId) return
+  loading.value = true
+  error.value = ''
   try {
-    const item = await api.product(options?.id)
+    const item = await api.product(productId)
     product.value = item
     const [favorites, reviewRows] = await Promise.all([
       api.favorites().catch(() => []),
@@ -95,6 +99,16 @@ onLoad(async options => {
   } finally {
     loading.value = false
   }
+}
+
+onLoad(options => {
+  productId = options?.id
+  if (!productId) {
+    loading.value = false
+    error.value = '缺少商品编号'
+    return
+  }
+  load()
 })
 
 onShareAppMessage(() => ({
@@ -106,7 +120,7 @@ onShareAppMessage(() => ({
 <template>
   <view class="page-pad detail-page">
     <view v-if="loading" class="state glass">正在加载…</view>
-    <view v-else-if="error" class="state glass">{{ error }}</view>
+    <view v-else-if="error" class="state glass error">{{ error }}<button v-if="productId" class="retry" @click="load">重新加载</button></view>
     <template v-else>
       <view class="product-visual glass">
         <image v-if="product.imageUrl" :src="product.imageUrl" mode="aspectFill" class="product-image" />
@@ -186,6 +200,8 @@ onShareAppMessage(() => ({
 .quiet { background: rgba(255,255,255,.52); border: 1rpx solid rgba(255,255,255,.8); }
 .primary { background: #c45b3c; color: #fff; }
 .state { padding: 50rpx; text-align: center; }
+.state.error { color: #9f3f32; background: rgba(163,59,47,.12); }
+.retry { margin-top: 20rpx; min-height: 64rpx; padding: 0 24rpx; border-radius: 999rpx; background: rgba(255,255,255,.56); color: #9f3f32; font-size: 21rpx; }
 .reviews { margin-top: 28rpx; padding: 24rpx; }
 .section-row, .review-head { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
 .reviews-title { font-family: Georgia, "Songti SC", serif; font-size: 32rpx; }

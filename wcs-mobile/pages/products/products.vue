@@ -72,10 +72,10 @@ onMounted(async () => {
     <view class="eyebrow">社区商品</view>
     <view class="page-title">社区好物</view>
     <view class="page-note">按分类、关键词和销量快速找到今天需要的东西。</view>
-    <view class="search-box glass"><input v-model="keyword" placeholder="搜索商品、描述和规格" confirm-type="search" @confirm="load(true)" /><button @click="load(true)">搜索</button></view>
+    <view class="search-box glass"><input v-model="keyword" maxlength="60" placeholder="搜索商品、描述和规格" confirm-type="search" @confirm="load(true)" /><button @click="load(true)">搜索</button></view>
     <scroll-view scroll-x class="category-scroll"><view class="category-row"><button :class="{ active: !categoryId }" @click="chooseCategory(null)">全部</button><button v-for="item in flatCategories" :key="item.id" :class="{ active: categoryId === item.id }" @click="chooseCategory(item.id)">{{ item.label }}</button></view></scroll-view>
     <view class="sort-row"><button :class="{ active: sort === 'sales_desc' }" @click="chooseSort('sales_desc')">销量</button><button :class="{ active: sort === 'price_asc' }" @click="chooseSort('price_asc')">价格↑</button><button :class="{ active: sort === 'price_desc' }" @click="chooseSort('price_desc')">价格↓</button><button :class="{ active: sort === 'newest' }" @click="chooseSort('newest')">最新</button></view>
-    <view v-if="error" class="error-line">{{ error }}</view>
+    <view v-if="error" class="error-line">{{ error }}<button class="retry-inline" @click="load(true)">重新加载</button></view>
     <view v-if="loading" class="loading glass">正在加载…</view>
     <view v-else-if="!products.length && !error" class="loading glass">没有找到匹配商品</view>
     <view v-else class="list">
@@ -110,5 +110,6 @@ onMounted(async () => {
 .price { color: #2b1f1a; font-size: 29rpx; font-weight: 700; }
 .loading, .error-line { margin-top: 22rpx; padding: 30rpx; text-align: center; color: #7d685e; font-size: 22rpx; }
 .error-line { border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; }
+.retry-inline { min-height: 56rpx; margin-left: 14rpx; padding: 0 20rpx; border-radius: 999rpx; background: rgba(255,255,255,.56); color: #9f3f32; font-size: 20rpx; }
 .load-more { margin-top: 22rpx; min-height: 72rpx; border-radius: 999rpx; color: #7d685e; font-size: 22rpx; }
 </style>

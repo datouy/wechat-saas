@@ -7,6 +7,7 @@ import { label } from '../../utils/labels'
 const page = ref(null)
 const loading = ref(true)
 const error = ref('')
+let pageSlug = ''
 const blocks = computed(() => {
   try {
     const value = JSON.parse(page.value?.blocksJson || '[]')
@@ -21,21 +22,34 @@ function openBlock(block) {
   else if (block.linkUrl && String(block.linkUrl).startsWith('/pages/')) uni.navigateTo({ url: block.linkUrl })
 }
 
-onLoad(async options => {
+async function load() {
+  if (!pageSlug) return
+  loading.value = true
+  error.value = ''
   try {
-    page.value = await api.storePage(options?.slug)
+    page.value = await api.storePage(pageSlug)
   } catch (err) {
     error.value = err.message || '专题页加载失败'
   } finally {
     loading.value = false
   }
+}
+
+onLoad(options => {
+  pageSlug = options?.slug || ''
+  if (!pageSlug) {
+    loading.value = false
+    error.value = '专题页地址不完整'
+    return
+  }
+  load()
 })
 </script>
 
 <template>
   <view class="page-pad">
     <view v-if="loading" class="state glass">正在加载专题页…</view>
-    <view v-else-if="error" class="state glass error">{{ error }}</view>
+    <view v-else-if="error" class="state glass error">{{ error }}<button v-if="pageSlug" class="retry" @click="load">重新加载</button></view>
     <template v-else-if="page">
       <view class="topic-hero glass"><view class="eyebrow">邻里专题</view><view class="page-title">{{ page.title }}</view><view class="muted">精选内容与社区好物</view></view>
       <view class="blocks">
@@ -61,4 +75,5 @@ onLoad(async options => {
 .link { margin-top: 14rpx; color: #a7462e; font-size: 21rpx; }
 .state { margin-top: 22rpx; padding: 42rpx; text-align: center; color: #7d685e; font-size: 22rpx; }
 .state.error { color: #9f3f32; background: rgba(163,59,47,.12); }
+.retry { margin-top: 20rpx; min-height: 64rpx; padding: 0 24rpx; border-radius: 999rpx; background: rgba(255,255,255,.56); color: #9f3f32; font-size: 21rpx; }
 </style>

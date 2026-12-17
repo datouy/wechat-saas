@@ -92,7 +92,7 @@ onShow(load)
 <template>
   <view class="page-pad cart-page">
     <view class="page-title">购物车</view>
-    <view v-if="error" class="state glass">{{ error }}</view>
+    <view v-if="error" class="state glass error">{{ error }}<view><button class="retry" @click="load()">重新加载</button></view></view>
     <view v-else-if="loading" class="state glass">正在加载…</view>
     <view v-else-if="!items.length" class="state glass">购物车还是空的。</view>
     <view v-else class="list">
@@ -129,4 +129,6 @@ onShow(load)
 .total { margin-left: 12rpx; font-size: 34rpx; font-weight: 700; }
 .checkout-bar button { min-height: 72rpx; padding: 0 34rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; }
 .state { margin-top: 28rpx; padding: 44rpx; text-align: center; }
+.state.error { color: #9f3f32; background: rgba(163,59,47,.12); }
+.retry { margin-top: 20rpx; min-height: 64rpx; padding: 0 24rpx; border-radius: 999rpx; background: rgba(255,255,255,.56); color: #9f3f32; font-size: 21rpx; }
 </style>

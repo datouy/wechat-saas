@@ -85,9 +85,9 @@ onShow(load)
       <view class="glass form">
         <view class="form-title">申请提现</view>
         <input v-model="form.amountYuan" type="digit" class="field" placeholder="提现金额（元）" />
-        <input v-model="form.accountName" class="field" placeholder="收款人姓名" />
-        <input v-model="form.accountNo" class="field" placeholder="银行卡号 / 收款账号" />
-        <input v-model="form.bankName" class="field" placeholder="开户行（选填）" />
+        <input v-model="form.accountName" class="field" maxlength="40" placeholder="收款人姓名" />
+        <input v-model="form.accountNo" class="field" maxlength="64" placeholder="银行卡号 / 收款账号" />
+        <input v-model="form.bankName" class="field" maxlength="80" placeholder="开户行（选填）" />
         <button class="primary-button" :disabled="submitting" @click="submit">{{ submitting ? '正在提交…' : '提交提现申请' }}</button>
       </view>
       <view class="list">

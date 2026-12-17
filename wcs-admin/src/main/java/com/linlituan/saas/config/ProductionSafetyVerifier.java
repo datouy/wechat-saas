@@ -43,6 +43,10 @@ public class ProductionSafetyVerifier implements ApplicationRunner {
         }
         requireSecret(environment, "app.jwt.secret", "JWT 密钥", issues);
         requireSecret(environment, "app.security.secret-encryption-key", "配置加密密钥", issues);
+        String metricsToken = environment.getProperty("app.observability.metrics-token", "");
+        if (!metricsToken.isBlank() && metricsToken.trim().length() < 24) {
+            issues.add("Prometheus 抓取令牌至少需要 24 位随机字符");
+        }
         String bootstrapPassword = environment.getProperty("app.bootstrap.platform-password", "");
         if (!bootstrapPassword.isBlank() && (bootstrapPassword.length() < 12
                 || bootstrapPassword.toLowerCase(Locale.ROOT).contains("replace")

@@ -1,4 +1,5 @@
-const BASE_URL = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8080/api'
+const BASE_URL = import.meta.env.VITE_API_BASE
+  || (import.meta.env.DEV ? 'http://127.0.0.1:8080/api' : '/api')
 
 function token() {
   return uni.getStorageSync('wechat_saas_token') || ''
@@ -26,7 +27,11 @@ function refreshAccessToken() {
   if (!refreshPromise) {
     refreshPromise = new Promise((resolve, reject) => {
       const refreshToken = uni.getStorageSync('wechat_saas_refresh_token') || ''
-      if (!refreshToken) { reject(new Error('登录状态已失效，请重新登录')); return }
+      if (!refreshToken) {
+        clearTokens()
+        reject(new Error('登录状态已失效，请重新登录'))
+        return
+      }
       uni.request({
         url: BASE_URL + '/wx/refresh',
         method: 'POST',
@@ -40,11 +45,13 @@ function refreshAccessToken() {
             uni.setStorageSync('wechat_saas_refresh_token', body.data.refreshToken)
             resolve(body.data.token)
           } else {
-            clearTokens()
-            reject(new Error(body && body.message ? body.message : '登录状态已失效，请重新登录'))
+            if ([401, 403].includes(response.statusCode)) clearTokens()
+            const fallback = response.statusCode >= 500
+              ? '服务暂时不可用，请稍后重试' : '登录状态已失效，请重新登录'
+            reject(new Error(body && body.message ? body.message : fallback))
           }
         },
-        fail(error) { reject(new Error(error.errMsg || '刷新登录状态失败')) }
+        fail(error) { reject(networkError(error)) }
       })
     }).finally(() => { refreshPromise = null })
   }
@@ -77,13 +84,21 @@ function request(path, options = {}, authRetried = false) {
           return
         }
         if (response.statusCode === 401) clearTokens()
-        reject(new Error(body && body.message ? body.message : '请求失败'))
+        const fallback = response.statusCode >= 500
+          ? '服务暂时不可用，请稍后重试' : '请求失败，请稍后重试'
+        reject(new Error(body && body.message ? body.message : fallback))
       },
       fail(error) {
-        reject(new Error(error.errMsg || '网络请求失败'))
+        reject(networkError(error))
       }
     })
   })
+}
+
+function networkError(error) {
+  const message = String((error && error.errMsg) || '')
+  if (/timeout/i.test(message)) return new Error('请求超时，请检查网络后重试')
+  return new Error('网络连接失败，请检查网络后重试')
 }
 
 export function newIdempotencyKey(prefix = 'order') {

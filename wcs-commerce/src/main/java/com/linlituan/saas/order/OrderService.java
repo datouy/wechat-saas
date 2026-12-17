@@ -2,6 +2,7 @@ package com.linlituan.saas.order;
 
 import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
+import com.linlituan.saas.cart.CartDtos;
 import com.linlituan.saas.coupon.Coupon;
 import com.linlituan.saas.coupon.CouponService;
 import com.linlituan.saas.member.Member;
@@ -118,6 +119,9 @@ public class OrderService {
         if (request == null || request.items() == null || request.items().isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "订单商品不能为空");
         }
+        if (request.items().size() > 50) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "单个订单最多包含 50 种商品");
+        }
         String normalizedKey = normalizeKey(idempotencyKey);
         lockMember(tenantId, memberId);
         if (normalizedKey != null) {
@@ -145,12 +149,19 @@ public class OrderService {
         List<OrderItem> lines = new ArrayList<>();
         long goodsAmount = 0;
         for (MemberOrderDtos.ItemRequest item : request.items()) {
+            if (item == null || item.productId() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "请选择订单商品");
+            }
+            if (item.quantity() < 1 || item.quantity() > CartDtos.MAX_LINE_QUANTITY) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_QUANTITY",
+                        "商品数量必须在 1 到 " + CartDtos.MAX_LINE_QUANTITY + " 之间");
+            }
             Product product = products.findByIdAndTenantIdForUpdate(item.productId(), tenantId)
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在"));
             if (!Boolean.TRUE.equals(product.getOnSale())) {
                 throw new ApiException(HttpStatus.CONFLICT, "PRODUCT_OFFLINE", "商品已下架: " + product.getName());
             }
-            int quantity = Math.max(1, item.quantity());
+            int quantity = item.quantity();
             ProductSku sku = resolveSkuForUpdate(tenantId, product, item.skuId());
             if (sku.getStock() < quantity) {
                 throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "规格库存不足: " + product.getName());
@@ -617,7 +628,10 @@ public class OrderService {
     private String normalizeKey(String value) {
         if (value == null || value.isBlank()) return null;
         String trimmed = value.trim();
-        return trimmed.substring(0, Math.min(96, trimmed.length()));
+        if (trimmed.length() > 96) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY", "幂等键过长");
+        }
+        return trimmed;
     }
 
     private String trim(String value, int max) {

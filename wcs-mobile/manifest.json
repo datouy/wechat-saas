@@ -4,6 +4,9 @@
   "description": "邻里团社区小程序 SaaS 顾客端",
   "versionName": "2.0.0",
   "versionCode": "200",
+  "uniStatistics": {
+    "enable": false
+  },
   "transformPx": false,
   "app-plus": {
     "usingComponents": true,

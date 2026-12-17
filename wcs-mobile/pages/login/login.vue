@@ -6,7 +6,9 @@ const loading = ref(false)
 const error = ref('')
 const manualLoginEnabled = import.meta.env.DEV || import.meta.env.VITE_ALLOW_MOCK_LOGIN === 'true'
 const manualCode = ref(manualLoginEnabled ? 'mock-member-a' : '')
-const tenantCode = ref(uni.getStorageSync('wechat_saas_tenant_code') || import.meta.env.VITE_DEFAULT_TENANT || '')
+const defaultTenant = import.meta.env.VITE_DEFAULT_TENANT
+  || (manualLoginEnabled ? 't-default' : '')
+const tenantCode = ref(uni.getStorageSync('wechat_saas_tenant_code') || defaultTenant)
 const tenantScene = ref(uni.getStorageSync('wechat_saas_tenant_scene') || '')
 const resolvedTenant = ref(null)
 
@@ -65,7 +67,7 @@ function miniprogramAppId() {
       </view>
       <view v-if="manualLoginEnabled" class="field">
         <text>H5 调试登录码</text>
-        <input v-model="manualCode" placeholder="请输入测试登录码" />
+        <input v-model="manualCode" maxlength="128" placeholder="请输入测试登录码" />
       </view>
       <view class="hint">{{ manualLoginEnabled ? '商户会根据小程序码、子域名或 AppID 自动识别；当前开发环境可填写联调 code。' : '商户会根据当前入口自动识别，无需填写租户编码。' }}</view>
       <view v-if="error" class="error-line">{{ error }}</view>

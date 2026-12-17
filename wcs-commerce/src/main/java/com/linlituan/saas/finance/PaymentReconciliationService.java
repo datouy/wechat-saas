@@ -22,12 +22,12 @@ public class PaymentReconciliationService {
         LocalDate since = LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(Math.max(1, days) - 1L);
         @SuppressWarnings("unchecked")
         List<Object[]> rows = entityManager.createNativeQuery(
-                "select cast(occurred_at as date) as day, channel, "
+                "select cast(occurred_at as date) as tx_date, channel, "
                         + "sum(case when direction = 'IN' then amount_cent else 0 end) as inflow, "
                         + "sum(case when direction = 'OUT' then amount_cent else 0 end) as outflow "
                         + "from saas_gateway_transactions where tenant_id = :tenantId "
                         + "and occurred_at >= :since and status = 'SUCCESS' "
-                        + "group by cast(occurred_at as date), channel order by day desc")
+                        + "group by cast(occurred_at as date), channel order by tx_date desc")
                 .setParameter("tenantId", tenantId)
                 .setParameter("since", since.atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant())
                 .getResultList();
