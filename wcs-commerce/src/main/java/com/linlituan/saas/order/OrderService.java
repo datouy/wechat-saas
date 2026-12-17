@@ -19,18 +19,16 @@ import com.linlituan.saas.shipping.ShippingDtos;
 import com.linlituan.saas.shipping.ShippingService;
 import com.linlituan.saas.shipping.LogisticsService;
 import com.linlituan.saas.promotion.PromotionService;
-import com.linlituan.saas.tenant.Store;
-import com.linlituan.saas.tenant.StoreRepository;
 import com.linlituan.saas.inventory.Warehouse;
-import com.linlituan.saas.inventory.WarehouseRepository;
+import com.linlituan.saas.inventory.OrderInventoryService;
 import com.linlituan.saas.risk.RiskControlService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -51,15 +49,16 @@ public class OrderService {
     private final FulfillmentPort fulfillment;
     private final GroupBuyPricingPort groupBuys;
     private final PaymentModePort paymentModes;
-    private final RefundGatewayPort refundGateway;
     private final ShippingService shipping;
     private final LogisticsService logistics;
     private final PromotionService promotions;
     private final MemberLevelService memberLevels;
-    private final StoreRepository stores;
-    private final WarehouseRepository warehouses;
+    private final OrderInventoryService inventory;
+    private final OrderRefundCoordinator refundCoordinator;
+    private final com.linlituan.saas.inventory.TenantInventoryProvisioning inventoryProvisioning;
     private final RiskControlService risk;
     private final List<OrderLifecycleListener> listeners;
+    private final List<PaymentClosePort> paymentClosePorts;
 
     public OrderService(OrderRepository orders, OrderItemRepository items, OrderRefundRepository refunds,
                         ProductRepository products, ProductSkuRepository skus,
@@ -67,13 +66,16 @@ public class OrderService {
                         MemberRepository members, PointsLedgerRepository pointsLedger,
                         AuditService audit, CouponService coupons, FulfillmentPort fulfillment,
                         GroupBuyPricingPort groupBuys, PaymentModePort paymentModes,
-                        RefundGatewayPort refundGateway, ShippingService shipping,
+                        ShippingService shipping,
                         LogisticsService logistics,
                         PromotionService promotions,
                         MemberLevelService memberLevels,
-                        StoreRepository stores, WarehouseRepository warehouses,
+                        OrderInventoryService inventory,
+                        OrderRefundCoordinator refundCoordinator,
+                        com.linlituan.saas.inventory.TenantInventoryProvisioning inventoryProvisioning,
                         RiskControlService risk,
-                        List<OrderLifecycleListener> listeners) {
+                        List<OrderLifecycleListener> listeners,
+                        List<PaymentClosePort> paymentClosePorts) {
         this.orders = orders;
         this.items = items;
         this.refunds = refunds;
@@ -87,15 +89,16 @@ public class OrderService {
         this.fulfillment = fulfillment;
         this.groupBuys = groupBuys;
         this.paymentModes = paymentModes;
-        this.refundGateway = refundGateway;
         this.shipping = shipping;
         this.logistics = logistics;
         this.promotions = promotions;
         this.memberLevels = memberLevels;
-        this.stores = stores;
-        this.warehouses = warehouses;
+        this.inventory = inventory;
+        this.refundCoordinator = refundCoordinator;
+        this.inventoryProvisioning = inventoryProvisioning;
         this.risk = risk;
         this.listeners = listeners;
+        this.paymentClosePorts = paymentClosePorts;
     }
 
     @Transactional
@@ -155,11 +158,6 @@ public class OrderService {
             long normalPrice = sku.getPriceCent();
             long unitPrice = groupQuote != null ? groupQuote.priceCent()
                     : (promotionQuote != null ? promotionQuote.priceCent() : normalPrice);
-            sku.setStock(sku.getStock() - quantity);
-            skus.save(sku);
-            product.setStock(Math.max(0, product.getStock() - quantity));
-            products.save(product);
-
             OrderItem line = new OrderItem();
             line.setProductId(product.getId());
             line.setProductName(product.getName());
@@ -227,16 +225,9 @@ public class OrderService {
         order.setReceiverPhone(fulfillmentInfo.receiverPhone());
         order.setDeliveryAddress(fulfillmentInfo.deliveryAddress());
         order.setLeaderId(fulfillmentInfo.leaderId());
-        Store store = stores.findFirstByTenantIdAndEnabledTrueOrderByIsDefaultDescIdAsc(tenantId).orElse(null);
-        if (store != null) {
-            order.setStoreId(store.getId());
-            Warehouse warehouse = warehouses
-                    .findFirstByTenantIdAndStoreIdAndEnabledTrueOrderByIsDefaultDescIdAsc(
-                            tenantId, store.getId())
-                    .orElseGet(() -> warehouses
-                            .findFirstByTenantIdAndEnabledTrueOrderByIsDefaultDescIdAsc(tenantId).orElse(null));
-            if (warehouse != null) order.setWarehouseId(warehouse.getId());
-        }
+        Warehouse warehouse = inventoryProvisioning.requireDefault(tenantId);
+        order.setStoreId(warehouse.getStoreId());
+        order.setWarehouseId(warehouse.getId());
         order.setRemark(trim(request.remark(), 200));
         order.setIdempotencyKey(normalizedKey);
         orders.save(order);
@@ -246,6 +237,7 @@ public class OrderService {
             line.setOrderId(order.getId());
             items.save(line);
         }
+        inventory.reserve(order, lines);
         if (request.groupBuyId() != null) {
             groupBuys.attachOrder(tenantId, request.groupBuyId(), request.groupBuySessionId(), memberId,
                     order.getId(), order.getOrderNo());
@@ -263,12 +255,10 @@ public class OrderService {
     public Order pay(Long tenantId, Long id) {
         Order order = lockOrder(tenantId, id);
         if ("PAID".equals(order.getStatus())) return order;
-        if (!"PENDING".equals(order.getStatus())) {
-            throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "当前订单状态不允许支付");
-        }
-        order.setStatus("PAID");
+        order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.PAID).name());
         order.setPaidAt(Instant.now());
         orders.save(order);
+        inventory.confirmPaid(order);
         logistics.addSystem(tenantId, id, null, null, "订单已支付", "PAID");
 
         Member member = lockMember(tenantId, order.getMemberId());
@@ -316,7 +306,7 @@ public class OrderService {
         if (!"PAID".equals(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "仅已支付订单可发货");
         }
-        order.setStatus("DELIVERING");
+        order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.DELIVERING).name());
         order.setDeliveredAt(Instant.now());
         order.setLogisticsCompany(trim(request.company(), 50));
         order.setLogisticsNo(trim(request.trackingNo(), 64));
@@ -335,7 +325,7 @@ public class OrderService {
         if (!"DELIVERING".equals(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "仅配送中订单可确认完成");
         }
-        order.setStatus("COMPLETED");
+        order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.COMPLETED).name());
         order.setCompletedAt(Instant.now());
         orders.save(order);
         logistics.addSystem(tenantId, id, null, null, "订单已完成", "COMPLETED");
@@ -360,7 +350,7 @@ public class OrderService {
         }
         order.setPickupVerifiedAt(Instant.now());
         order.setPickupVerifiedBy(TenantContext.require().userId());
-        order.setStatus("COMPLETED");
+        order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.COMPLETED).name());
         order.setCompletedAt(Instant.now());
         orders.save(order);
         logistics.addSystem(tenantId, id, null, null, "自提核销成功", "COMPLETED");
@@ -412,77 +402,74 @@ public class OrderService {
         if (!"PENDING".equals(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "仅待支付订单可取消");
         }
+        closePaymentAfterCommit(tenantId, order);
         restoreInventory(tenantId, order);
         if (order.getCouponId() != null) {
             coupons.release(tenantId, order.getCouponId(), order.getId());
         }
-        order.setStatus("CANCELLED");
+        order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.CANCELLED).name());
         order.setCancelledAt(Instant.now());
         order.setRemark(trim(reason, 200));
         orders.save(order);
         promotions.release(tenantId, order.getMarketingType(), order.getMarketingActivityId(),
-                order.getMemberId(), totalQuantity(order));
+                order.getMemberId(), order.getId(), totalQuantity(order));
         listeners.forEach(listener -> listener.onCancelled(order));
         audit(tenantId, "order.cancel", "order", String.valueOf(id),
                 Map.of("orderNo", order.getOrderNo(), "reason", order.getRemark()));
         return order;
     }
 
-    @Transactional
     public OrderRefund refund(Long tenantId, Long id, Long amountCent, String reason, String idempotencyKey) {
-        String normalizedKey = normalizeKey(idempotencyKey);
-        if (normalizedKey != null) {
-            OrderRefund existing = refunds.findByTenantIdAndIdempotencyKey(tenantId, normalizedKey).orElse(null);
-            if (existing != null) return existing;
-        }
-        Order order = lockOrder(tenantId, id);
-        risk.check(tenantId, order.getMemberId(), "REFUND_REQUEST", "ORDER", String.valueOf(id));
-        if (!java.util.Set.of("PAID", "DELIVERING", "COMPLETED").contains(order.getStatus())) {
-            throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "当前订单状态不支持退款");
-        }
-        long refunded = order.getRefundedAmountCent() == null ? 0 : order.getRefundedAmountCent();
-        long processing = order.getRefundProcessingAmountCent() == null ? 0 : order.getRefundProcessingAmountCent();
-        long refundable = order.getPayAmountCent() - refunded - processing;
-        if (refundable <= 0) throw new ApiException(HttpStatus.CONFLICT, "REFUND_EXHAUSTED", "订单已全额退款");
-        long target = amountCent == null ? refundable : amountCent;
-        if (target <= 0 || target > refundable) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "REFUND_AMOUNT", "退款金额超过可退金额");
-        }
-        String refundReason = reason == null || reason.isBlank() ? "用户申请退款" : trim(reason, 200);
-        String refundNo = "RF" + sha256(order.getOrderNo() + "|" + target + "|" + refunded + "|" + processing)
-                .substring(0, 32).toUpperCase();
-        RefundGatewayPort.Result gatewayResult = refundGateway.refund(
-                tenantId, order, refundNo, target, refundReason);
+        return refundCoordinator.request(tenantId, id, amountCent, reason, idempotencyKey);
+    }
 
-        OrderRefund refund = new OrderRefund();
-        refund.setTenantId(tenantId);
-        refund.setOrderId(order.getId());
-        refund.setOrderNo(order.getOrderNo());
-        refund.setRefundNo(refundNo);
-        refund.setAmountCent(target);
-        refund.setReason(refundReason);
-        refund.setStatus(gatewayResult.successful() ? "SUCCESS" : "PROCESSING");
-        refund.setIdempotencyKey(normalizedKey);
-        if (gatewayResult.successful()) {
-            refunds.save(refund);
-            finishRefund(tenantId, order, refund);
-        } else {
-            order.setRefundProcessingAmountCent(processing + target);
-            orders.save(order);
-            refunds.save(refund);
+    @Transactional
+    public void registerLatePayment(Long tenantId, Long id) {
+        Order order = lockOrder(tenantId, id);
+        if (!"CANCELLED".equals(order.getStatus())) return;
+        if (order.getLatePaymentAt() != null) return;
+        Instant now = Instant.now();
+        order.setPaidAt(now);
+        order.setLatePaymentAt(now);
+        orders.save(order);
+        listeners.forEach(listener -> listener.onLatePaid(order));
+        audit(tenantId, "order.late-payment", "order", String.valueOf(id),
+                Map.of("orderNo", order.getOrderNo(), "amountCent", order.getPayAmountCent()));
+    }
+
+    public OrderRefund compensateLatePayment(Long tenantId, Long id) {
+        registerLatePayment(tenantId, id);
+        String key = "late-payment-" + id;
+        OrderRefund existing = refunds.findByTenantIdAndIdempotencyKey(tenantId, key).orElse(null);
+        if (existing != null && "FAILED".equals(existing.getStatus())) {
+            existing.setStatus("REQUESTED");
+            existing.setErrorMessage(null);
+            existing.setSubmittingAt(null);
+            refunds.saveAndFlush(existing);
+            refundCoordinator.submit(existing.getId());
+            return refunds.findById(existing.getId()).orElse(existing);
         }
-        audit(tenantId, "order.refund", "order", String.valueOf(id),
-                Map.of("orderNo", order.getOrderNo(), "refundNo", refund.getRefundNo(),
-                        "amountCent", target, "status", refund.getStatus()));
-        return refund;
+        return refundCoordinator.requestLatePayment(tenantId, id, null,
+                "订单取消后收到迟到支付，自动原路退款", key);
+    }
+
+    @Transactional
+    public void markPaymentReconciled(Long tenantId, Long id) {
+        Order order = lockOrder(tenantId, id);
+        if (order.getPaymentReconciledAt() == null) {
+            order.setPaymentReconciledAt(Instant.now());
+            orders.save(order);
+        }
     }
 
     @Transactional
     public OrderRefund confirmRefund(Long tenantId, String refundNo, boolean success) {
+        OrderRefund snapshot = refunds.findByTenantIdAndRefundNo(tenantId, refundNo)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "退款记录不存在"));
+        Order order = lockOrder(tenantId, snapshot.getOrderId());
         OrderRefund refund = refunds.findByTenantIdAndRefundNoForUpdate(tenantId, refundNo)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "退款记录不存在"));
-        if (!"PROCESSING".equals(refund.getStatus())) return refund;
-        Order order = lockOrder(tenantId, refund.getOrderId());
+        if (!"PROCESSING".equals(refund.getStatus()) && !"SUBMITTING".equals(refund.getStatus())) return refund;
         long processing = Math.max(0,
                 (order.getRefundProcessingAmountCent() == null ? 0 : order.getRefundProcessingAmountCent())
                         - refund.getAmountCent());
@@ -505,7 +492,9 @@ public class OrderService {
                 + refund.getAmountCent();
         order.setRefundedAmountCent(refunded);
         boolean full = refunded >= order.getPayAmountCent();
-        if (full && !"REFUNDED".equals(order.getStatus())) {
+        if (refund.isCompensation()) {
+            order.setPaymentReconciledAt(Instant.now());
+        } else if (full && !"REFUNDED".equals(order.getStatus())) {
             restoreInventory(tenantId, order);
             Member member = lockMember(tenantId, order.getMemberId());
             member.setTotalSpentCent(Math.max(0, member.getTotalSpentCent() - order.getPayAmountCent()));
@@ -529,9 +518,9 @@ public class OrderService {
             if (order.getCouponId() != null) {
                 coupons.restoreAfterRefund(tenantId, order.getCouponId(), order.getId());
             }
-            order.setStatus("REFUNDED");
+            order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.REFUNDED).name());
             promotions.release(tenantId, order.getMarketingType(), order.getMarketingActivityId(),
-                    order.getMemberId(), totalQuantity(order));
+                    order.getMemberId(), order.getId(), totalQuantity(order));
         }
         orders.save(order);
         refunds.save(refund);
@@ -554,18 +543,17 @@ public class OrderService {
         for (OrderItem item : items.findByOrderId(order.getId())) {
             Product product = products.findByIdAndTenantIdForUpdate(item.getProductId(), tenantId).orElse(null);
             if (product == null) continue;
-            product.setStock(product.getStock() + item.getQuantity());
             product.setSales(Math.max(0, product.getSales() - item.getQuantity()));
             products.save(product);
             if (item.getSkuId() != null) {
                 ProductSku sku = skus.findForUpdate(item.getSkuId(), tenantId, item.getProductId()).orElse(null);
                 if (sku != null) {
-                    sku.setStock(sku.getStock() + item.getQuantity());
                     sku.setSales(Math.max(0, sku.getSales() - item.getQuantity()));
                     skus.save(sku);
                 }
             }
         }
+        inventory.restore(tenantId, order);
     }
 
     private ProductSku resolveSkuForUpdate(Long tenantId, Product product, Long skuId) {
@@ -604,6 +592,20 @@ public class OrderService {
         return items.findByOrderId(order.getId()).stream().mapToInt(OrderItem::getQuantity).sum();
     }
 
+    private void closePaymentAfterCommit(Long tenantId, Order order) {
+        Runnable close = () -> paymentClosePorts.forEach(port -> {
+            try { port.close(tenantId, order); }
+            catch (Exception ignored) { /* The payment reconciliation worker retries closure. */ }
+        });
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            close.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { close.run(); }
+        });
+    }
+
     private void audit(Long tenantId, String action, String resource, String resourceId, Object detail) {
         if (TenantContext.optional().isPresent()) {
             audit.record(action, resource, resourceId, detail);
@@ -622,14 +624,4 @@ public class OrderService {
         return value == null ? "" : value.trim().substring(0, Math.min(max, value.trim().length()));
     }
 
-    private String sha256(String value) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder out = new StringBuilder();
-            for (byte b : hash) out.append(String.format("%02x", b));
-            return out.toString();
-        } catch (Exception ex) {
-            throw new IllegalStateException("SHA-256 unavailable", ex);
-        }
-    }
 }

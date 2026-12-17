@@ -15,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -38,6 +40,7 @@ public class MemberOperationsService {
     private final ApplicationEventPublisher events;
     private final RiskControlService risk;
     private final PrivacyConsentService privacy;
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
 
     public MemberOperationsService(MemberRepository members, MemberLevelRepository levels,
                                    MemberTagRepository tags, MemberTagLinkRepository links,
@@ -48,7 +51,7 @@ public class MemberOperationsService {
                                    MarketingMessageRepository messages,
                                    CouponService coupons, ObjectMapper objectMapper,
                                    ApplicationEventPublisher events, RiskControlService risk,
-                                   PrivacyConsentService privacy) {
+                                   PrivacyConsentService privacy, org.springframework.transaction.PlatformTransactionManager manager) {
         this.members = members;
         this.levels = levels;
         this.tags = tags;
@@ -63,6 +66,7 @@ public class MemberOperationsService {
         this.events = events;
         this.risk = risk;
         this.privacy = privacy;
+        this.transactions = new org.springframework.transaction.support.TransactionTemplate(manager);
     }
 
     public List<MemberLevel> levels(Long tenantId) {
@@ -210,7 +214,8 @@ public class MemberOperationsService {
     }
 
     public int audienceCount(Long tenantId, MarketingCampaign campaign) {
-        return audience(tenantId, campaign).size();
+        return Math.toIntExact(members.countCampaignAudience(tenantId, campaign.getAudienceType(),
+                campaign.getLevelId(), campaign.getTagId(), campaign.getMinOrders()));
     }
 
     @Transactional
@@ -218,10 +223,24 @@ public class MemberOperationsService {
         MarketingCampaign campaign = campaigns.findById(id)
                 .filter(item -> item.getTenantId().equals(tenantId))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "CAMPAIGN_NOT_FOUND", "营销活动不存在"));
-        if ("SENT".equals(campaign.getStatus())) return campaign;
-        List<Member> audience = audience(tenantId, campaign);
-        int delivered = 0;
+        if ("SENT".equals(campaign.getStatus()) || "SENDING".equals(campaign.getStatus())) return campaign;
+        campaign.setStatus("SENDING");
+        return campaigns.save(campaign);
+    }
+
+    @Transactional
+    public boolean sendCampaignBatch(Long tenantId, Long id) {
+        MarketingCampaign campaign = campaigns.findForUpdate(id, tenantId).orElse(null);
+        if (campaign == null || !"SENDING".equals(campaign.getStatus())) return false;
+        List<Member> audience = audiencePage(tenantId, campaign);
+        if (audience.isEmpty()) {
+            campaign.setRecipientCount(Math.toIntExact(messages.countByTenantIdAndCampaignId(tenantId, id)));
+            campaign.setStatus("SENT"); campaign.setSentAt(Instant.now()); campaigns.save(campaign);
+            return false;
+        }
+        int delivered = campaign.getRecipientCount();
         for (Member member : audience) {
+            if (messages.existsByTenantIdAndCampaignIdAndMemberId(tenantId, id, member.getId())) continue;
             if (!privacy.allows(tenantId, member.getId(), "marketing")) continue;
             delivered++;
             MarketingMessage message = new MarketingMessage();
@@ -231,25 +250,34 @@ public class MemberOperationsService {
             message.setTitle(campaign.getMessageTitle());
             message.setContent(campaign.getMessageContent());
             messages.save(message);
-            try {
-                events.publishEvent(new NotificationRequested(tenantId, member.getId(), "marketingCampaign",
-                        campaign.getMessageTitle(), campaign.getMessageContent(), "pages/membership/membership",
-                        List.of("IN_APP")));
-            } catch (Exception ignored) {
-            }
+            NotificationRequested notification = new NotificationRequested(tenantId, member.getId(), "marketingCampaign",
+                    campaign.getMessageTitle(), campaign.getMessageContent(), "pages/membership/membership",
+                    List.of("IN_APP"));
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() {
+                    try { events.publishEvent(notification); }
+                    catch (Exception ignored) { /* The marketing message remains available in-app. */ }
+                }
+            });
             if (campaign.getCouponTemplateId() != null) {
                 try { coupons.claim(tenantId, campaign.getCouponTemplateId(), member.getId()); }
-                catch (ApiException ignored) { }
+                catch (ApiException ex) {
+                    if (!Set.of("COUPON_LIMIT", "COUPON_DISABLED").contains(ex.getCode())) throw ex;
+                }
             }
         }
         campaign.setRecipientCount(delivered);
-        campaign.setStatus("SENT");
-        campaign.setSentAt(Instant.now());
-        return campaigns.save(campaign);
+        campaigns.save(campaign);
+        return true;
     }
 
     public List<MarketingMessage> messages(Long tenantId, Long memberId) {
         return messages.findByTenantIdAndMemberIdOrderByCreatedAtDesc(tenantId, memberId);
+    }
+
+    public List<MarketingMessage> messages(Long tenantId, Long memberId, int page, int size) {
+        return messages.findByTenantIdAndMemberIdOrderByCreatedAtDesc(tenantId, memberId,
+                org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size))));
     }
 
     private List<Member> audience(Long tenantId, MarketingCampaign campaign) {
@@ -266,6 +294,21 @@ public class MemberOperationsService {
         if ("REPURCHASE".equals(campaign.getAudienceType())) {
             rows = rows.stream().filter(member -> member.getOrderCount() >= Math.max(2, campaign.getMinOrders())).toList();
         }
+        return rows;
+    }
+
+    private List<Member> audiencePage(Long tenantId, MarketingCampaign campaign) {
+        long afterId = campaign.getLastMemberId() == null ? 0 : campaign.getLastMemberId();
+        var page = org.springframework.data.domain.PageRequest.of(0, 100);
+        List<Member> rows;
+        if ("TAG".equals(campaign.getAudienceType()) && campaign.getTagId() != null) {
+            rows = members.findCampaignTagAudience(tenantId, campaign.getTagId(), afterId, page);
+        } else {
+            Integer minOrders = "REPURCHASE".equals(campaign.getAudienceType()) ? Math.max(2, campaign.getMinOrders()) : null;
+            Long levelId = "LEVEL".equals(campaign.getAudienceType()) ? campaign.getLevelId() : null;
+            rows = members.findCampaignAudience(tenantId, levelId, minOrders, afterId, page);
+        }
+        if (!rows.isEmpty()) campaign.setLastMemberId(rows.get(rows.size() - 1).getId());
         return rows;
     }
 

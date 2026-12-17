@@ -45,7 +45,8 @@ public class DashboardController {
         Map<Long, String> memberNames = recentOrders.isEmpty() ? Map.of()
                 : members.findByIdInAndTenantId(
                         recentOrders.stream().map(Order::getMemberId).collect(Collectors.toSet()), tenantId).stream()
-                .collect(Collectors.toMap(Member::getId, Member::getNickname));
+                .collect(Collectors.toMap(Member::getId,
+                        member -> member.getNickname() == null ? "未知会员" : member.getNickname()));
         List<OrderRow> recent = recentOrders.stream()
                 .map(order -> toRow(order, memberNames.getOrDefault(order.getMemberId(), "未知会员"))).toList();
         return ApiResponse.ok(new DashboardView(

@@ -87,6 +87,12 @@ public class WechatPaymentApi {
                 response.path("amount").path("total").asLong(-1));
     }
 
+    public void close(Long tenantId, String orderNo) {
+        TenantWechatConfigService.RuntimeConfig config = configs.runtime(tenantId);
+        String path = "/v3/pay/transactions/out-trade-no/" + encodePath(orderNo) + "/close";
+        send(config, "POST", path, Map.of("mchid", required(config.mchId(), "商户号")));
+    }
+
     public RefundResponse refund(Long tenantId, Order order, String refundNo, long amountCent, String reason) {
         TenantWechatConfigService.RuntimeConfig config = configs.runtime(tenantId);
         String path = "/v3/refund/domestic/refunds";

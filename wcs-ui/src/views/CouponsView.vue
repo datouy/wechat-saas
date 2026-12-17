@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import type { CouponRow, CouponTemplateRow } from '../types'
+import { label } from '../utils/labels'
 
 const templates = ref<CouponTemplateRow[]>([])
 const coupons = ref<CouponRow[]>([])
@@ -73,7 +74,7 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">COUPONS</p><h2>优惠券</h2><p>满减模板、会员领取与使用状态。</p></div>
+      <div><p class="eyebrow">优惠券</p><h2>优惠券</h2><p>满减模板、会员领取与使用状态。</p></div>
       <button type="button" class="button primary" @click="openCreate">新增优惠券</button>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>
@@ -97,7 +98,7 @@ onMounted(load)
           <el-table-column prop="name" label="优惠券" min-width="140" />
           <el-table-column prop="memberId" label="会员 ID" width="100" />
           <el-table-column label="优惠" width="100"><template #default="{ row }">{{ money(row.amountCent) }}</template></el-table-column>
-          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column label="状态" width="110"><template #default="{ row }">{{ label('couponStatus', row.status) }}</template></el-table-column>
           <el-table-column label="到期时间" min-width="160"><template #default="{ row }">{{ time(row.expireAt) }}</template></el-table-column>
         </el-table>
       </section>

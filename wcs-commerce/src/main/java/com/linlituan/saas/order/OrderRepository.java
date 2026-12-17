@@ -31,6 +31,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Optional<Order> findByTenantIdAndOrderNo(Long tenantId, String orderNo);
     Optional<Order> findByTenantIdAndPickupCode(Long tenantId, String pickupCode);
     java.util.List<Order> findTop100ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(String status, Instant createdAt);
+    java.util.List<Order> findTop100ByStatusAndPaymentModeAndCancelledAtAfterAndPaymentReconciledAtIsNullOrderByCancelledAtAsc(
+            String status, String paymentMode, Instant cancelledAt);
+    java.util.List<Order> findTop100ByPaymentModeAndLatePaymentAtIsNotNullAndPaymentReconciledAtIsNullOrderByLatePaymentAtAsc(
+            String paymentMode);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id and o.tenantId = :tenantId")

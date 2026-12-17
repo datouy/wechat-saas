@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api/client'
 import type { AppointmentRow, AppointmentServiceRow } from '../types'
+import { label } from '../utils/labels'
 
 const services = ref<AppointmentServiceRow[]>([])
 const appointments = ref<AppointmentRow[]>([])
@@ -73,7 +74,7 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">APPOINTMENTS</p><h2>预约服务</h2><p>服务项目、时段容量与会员预约。</p></div>
+      <div><p class="eyebrow">预约服务</p><h2>预约服务</h2><p>服务项目、时段容量与会员预约。</p></div>
       <button type="button" class="button primary" @click="openCreate">新增服务</button>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>
@@ -92,7 +93,7 @@ onMounted(load)
           <el-table-column label="日期" width="120"><template #default="{ row }">{{ row.appointmentDate }}</template></el-table-column>
           <el-table-column prop="slot" label="时段" width="90" />
           <el-table-column prop="memberId" label="会员 ID" width="100" />
-          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column label="状态" width="110"><template #default="{ row }">{{ label('appointmentStatus', row.status) }}</template></el-table-column>
           <el-table-column prop="note" label="备注" min-width="150" />
           <el-table-column label="操作" width="150"><template #default="{ row }"><button v-if="row.status === 'BOOKED'" type="button" class="text-link" @click="complete(row)">完成</button><button v-if="row.status === 'BOOKED'" type="button" class="text-link danger" @click="cancel(row)">取消</button></template></el-table-column>
         </el-table>

@@ -11,6 +11,9 @@ import java.util.Optional;
 
 public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
     List<ProductSku> findByTenantIdAndProductIdOrderByIdAsc(Long tenantId, Long productId);
+    @Query("select s from ProductSku s where s.tenantId = :tenantId and s.productId in :productIds")
+    List<ProductSku> findByTenantIdAndProductIdIn(@Param("productIds") java.util.Collection<Long> productIds,
+                                                  @Param("tenantId") Long tenantId);
     List<ProductSku> findByTenantIdAndProductIdAndEnabledTrueOrderByIdAsc(Long tenantId, Long productId);
     Optional<ProductSku> findByIdAndTenantIdAndProductId(Long id, Long tenantId, Long productId);
     Optional<ProductSku> findFirstByTenantIdAndProductIdAndEnabledTrueOrderByIdAsc(Long tenantId, Long productId);

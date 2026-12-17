@@ -5,13 +5,16 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Filter;
+import com.linlituan.saas.tenant.TenantScoped;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "saas_gateway_transactions")
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
 @Getter @Setter @NoArgsConstructor
-public class GatewayTransaction {
+public class GatewayTransaction implements TenantScoped {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false) private Long tenantId;
     @Column(nullable = false) private Long orderId;

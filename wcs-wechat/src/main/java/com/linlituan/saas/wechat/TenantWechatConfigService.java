@@ -58,7 +58,18 @@ public class TenantWechatConfigService {
     @Transactional
     public AdminView update(Long tenantId, UpdateRequest request) {
         TenantWechatConfig config = getOrCreate(tenantId);
-        if (request.appId() != null) config.setAppId(trim(request.appId(), 64));
+        if (request.appId() != null) {
+            String appId = optionalTrim(request.appId(), 64);
+            if (appId != null) {
+                configs.findFirstByAppIdOrderByTenantIdAsc(appId)
+                        .filter(existing -> !existing.getId().equals(config.getId()))
+                        .ifPresent(existing -> {
+                            throw new ApiException(HttpStatus.CONFLICT, "WECHAT_APP_ID_EXISTS",
+                                    "该微信 AppID 已绑定其他租户");
+                        });
+            }
+            config.setAppId(appId);
+        }
         if (request.appSecret() != null) config.setAppSecretCipher(cipher.encrypt(trim(request.appSecret(), 1024)));
         if (request.mchId() != null) {
             String mchId = optionalTrim(request.mchId(), 64);

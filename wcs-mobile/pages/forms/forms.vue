@@ -94,7 +94,7 @@ onShow(load)
 <template>
   <view class="page-pad form-page">
     <view class="page-head">
-      <text class="eyebrow">COMMUNITY VOICE</text>
+      <text class="eyebrow">社区问卷</text>
       <view class="page-title">问卷反馈</view>
       <view class="page-copy">把需求、建议和社区体验告诉我们。每份问卷每个账号限提交一次。</view>
     </view>
@@ -121,7 +121,7 @@ onShow(load)
       <view v-if="activeForm" id="form-editor" class="editor glass">
         <view class="editor-head">
           <view>
-            <text class="eyebrow">FORM IN PROGRESS</text>
+            <text class="eyebrow">正在填写</text>
             <view class="editor-title">{{ activeForm.title }}</view>
           </view>
           <text class="close-link" @click="closeForm">收起</text>

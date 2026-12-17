@@ -43,22 +43,22 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">BUSINESS INTELLIGENCE</p><h2>经营分析</h2><p>从浏览到支付、从首购到复购，并把营销投入与成交放在同一张报表里。</p></div>
+      <div><p class="eyebrow">经营分析</p><h2>经营分析</h2><p>从浏览到支付、从首购到复购，并把营销投入与成交放在同一张报表里。</p></div>
       <div class="search-row"><el-select v-model="days" style="width:120px" @change="load"><el-option label="近 7 天" :value="7" /><el-option label="近 30 天" :value="30" /><el-option label="近 90 天" :value="90" /></el-select><button class="button" type="button" :disabled="loading" @click="load">{{ loading ? '计算中' : '刷新报表' }}</button></div>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>
 
     <template v-if="report">
       <section class="analytics-metrics">
-        <div class="metric-card glass-card"><span class="eyebrow">REVENUE</span><strong>{{ money(report.revenueCent) }}</strong><small>净成交额</small></div>
-        <div class="metric-card glass-card"><span class="eyebrow">BUYERS</span><strong>{{ report.buyers }}</strong><small>成交会员</small></div>
-        <div class="metric-card glass-card"><span class="eyebrow">REPURCHASE</span><strong>{{ percent(report.repurchaseRate) }}</strong><small>{{ report.repeatBuyers }} 名复购会员</small></div>
-        <div class="metric-card glass-card"><span class="eyebrow">PAY CONVERSION</span><strong>{{ percent(report.viewToPaidRate) }}</strong><small>浏览到支付</small></div>
+        <div class="metric-card glass-card"><span class="eyebrow">成交金额</span><strong>{{ money(report.revenueCent) }}</strong><small>净成交额</small></div>
+        <div class="metric-card glass-card"><span class="eyebrow">成交会员</span><strong>{{ report.buyers }}</strong><small>已付款会员</small></div>
+        <div class="metric-card glass-card"><span class="eyebrow">复购率</span><strong>{{ percent(report.repurchaseRate) }}</strong><small>{{ report.repeatBuyers }} 名复购会员</small></div>
+        <div class="metric-card glass-card"><span class="eyebrow">支付转化</span><strong>{{ percent(report.viewToPaidRate) }}</strong><small>浏览到支付</small></div>
       </section>
 
       <div class="analytics-grid">
         <section class="glass-card panel-card">
-          <div class="panel-head"><div><p class="eyebrow">FUNNEL</p><h3>转化漏斗</h3></div><span class="online-pill">近 {{ report.days }} 天</span></div>
+          <div class="panel-head"><div><p class="eyebrow">转化路径</p><h3>转化漏斗</h3></div><span class="online-pill">近 {{ report.days }} 天</span></div>
           <div class="funnel">
             <div v-for="(stage, index) in report.funnel" :key="stage.name" class="funnel-row">
               <div class="funnel-label"><span>0{{ index + 1 }}</span><strong>{{ stage.name }}</strong></div>
@@ -74,7 +74,7 @@ onMounted(load)
         </section>
 
         <section class="glass-card panel-card">
-          <div class="panel-head"><div><p class="eyebrow">RETENTION</p><h3>复购观察</h3></div></div>
+          <div class="panel-head"><div><p class="eyebrow">复购观察</p><h3>复购观察</h3></div></div>
           <div class="retention-number">{{ percent(report.repurchaseRate) }}</div>
           <div class="retention-bar"><i :style="{ width: Math.min(100, report.repurchaseRate * 100) + '%' }"></i></div>
           <div class="mini-stats"><div><span>行为复购事件</span><strong>{{ report.repurchaseEvents }}</strong></div><div><span>复购会员</span><strong>{{ report.repeatBuyers }}</strong></div><div><span>支付订单</span><strong>{{ report.paidCount }}</strong></div></div>
@@ -83,7 +83,7 @@ onMounted(load)
       </div>
 
       <section class="glass-card table-card">
-        <div class="panel-head"><div><p class="eyebrow">CAMPAIGN ROI</p><h3>活动效果</h3></div><span class="muted-copy">ROI =（活动成交额 − 活动成本）/ 活动成本</span></div>
+        <div class="panel-head"><div><p class="eyebrow">活动回报</p><h3>活动效果</h3></div><span class="muted-copy">投入产出比 =（活动成交额 − 活动成本）/ 活动成本</span></div>
         <el-table :data="report.campaignRoi" class="glass-table" empty-text="当前周期暂无活动数据">
           <el-table-column prop="title" label="活动" min-width="180" />
           <el-table-column label="类型" width="120"><template #default="{ row }">{{ campaignType(row.type) }}</template></el-table-column>

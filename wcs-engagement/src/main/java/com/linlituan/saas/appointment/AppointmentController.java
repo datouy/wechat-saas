@@ -36,8 +36,11 @@ public class AppointmentController {
     }
 
     @GetMapping("/appointments")
-    public ApiResponse<List<AppointmentDtos.AppointmentView>> appointments(@RequestParam(required = false) String status) {
-        return ApiResponse.ok(service.list(TenantContext.require().tenantId(), status).stream().map(service::appointmentView).toList());
+    public ApiResponse<List<AppointmentDtos.AppointmentView>> appointments(@RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+        Long tenantId = TenantContext.require().tenantId();
+        return ApiResponse.ok((page == null ? service.list(tenantId, status) : service.list(tenantId, status, page, size == null ? 20 : size))
+                .stream().map(service::appointmentView).toList());
     }
 
     @PostMapping("/appointments/{id}/complete")

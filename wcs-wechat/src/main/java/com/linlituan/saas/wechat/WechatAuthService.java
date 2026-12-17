@@ -6,6 +6,9 @@ import com.linlituan.saas.security.JwtService;
 import com.linlituan.saas.tenant.Tenant;
 import com.linlituan.saas.tenant.TenantService;
 import com.linlituan.saas.inventory.TenantQuotaService;
+import com.linlituan.saas.auth.RefreshTokenService;
+import com.linlituan.saas.common.ApiException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,15 +19,17 @@ public class WechatAuthService {
     private final JwtService jwtService;
     private final TenantService tenantService;
     private final TenantQuotaService quotas;
+    private final RefreshTokenService refreshTokens;
 
     public WechatAuthService(WechatGateway gateway, MemberRepository members,
                              JwtService jwtService, TenantService tenantService,
-                             TenantQuotaService quotas) {
+                             TenantQuotaService quotas, RefreshTokenService refreshTokens) {
         this.gateway = gateway;
         this.members = members;
         this.jwtService = jwtService;
         this.tenantService = tenantService;
         this.quotas = quotas;
+        this.refreshTokens = refreshTokens;
     }
 
     @Transactional
@@ -44,10 +49,27 @@ public class WechatAuthService {
             return members.save(created);
         });
         String token = jwtService.issueMember(member.getId(), tenant.getId(), member.getOpenid(), member.getNickname());
-        return new WechatDtos.LoginResponse(token,
+        RefreshTokenService.Issued refresh = refreshTokens.issue("MEMBER", member.getId(), tenant.getId(), 0L);
+        return new WechatDtos.LoginResponse(token, refresh.refreshToken(), jwtService.accessExpirationSeconds(),
                 new WechatDtos.MemberView(member.getId(), member.getNickname(), mask(member.getOpenid())),
                 new WechatDtos.TenantView(tenant.getId(), tenant.getCode(), tenant.getName()),
                 gateway.isMock(tenant.getId()));
+    }
+
+    @Transactional
+    public WechatDtos.RefreshResponse refresh(String refreshToken) {
+        RefreshTokenService.Rotated rotated = refreshTokens.rotate(refreshToken, principal ->
+                "MEMBER".equals(principal.type()) && members.findByIdAndTenantId(
+                        principal.id(), principal.tenantId()).isPresent());
+        Member member = members.findByIdAndTenantId(rotated.principal().id(), rotated.principal().tenantId())
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "REFRESH_INVALID", "登录状态已失效，请重新登录"));
+        String token = jwtService.issueMember(member.getId(), member.getTenantId(), member.getOpenid(), member.getNickname());
+        return new WechatDtos.RefreshResponse(token, rotated.refreshToken(), jwtService.accessExpirationSeconds());
+    }
+
+    @Transactional
+    public void logout(String refreshToken) {
+        refreshTokens.revoke(refreshToken);
     }
 
     private String mask(String openid) {

@@ -1,5 +1,7 @@
 package com.linlituan.saas;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linlituan.saas.appointment.AppointmentDtos;
 import com.linlituan.saas.appointment.AppointmentRepository;
 import com.linlituan.saas.appointment.AppointmentService;
@@ -79,9 +81,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Transactional
 class SaasIntegrationTest {
     @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper objectMapper;
     @Autowired private JwtService jwt;
     @Autowired private TenantRepository tenants;
     @Autowired private MemberRepository members;
@@ -169,6 +171,12 @@ class SaasIntegrationTest {
         mvc.perform(get("/api/admin/products").header(HttpHeaders.AUTHORIZATION, "Bearer " + managerToken))
                 .andExpect(status().isUnauthorized());
 
+        mvc.perform(put("/api/admin/users/" + owner.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"DISABLED\"}"))
+                .andExpect(status().isBadRequest());
+
         mvc.perform(put("/api/auth/password")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -176,12 +184,8 @@ class SaasIntegrationTest {
                 .andExpect(status().isOk());
         assertTrue(passwordEncoder.matches("new-owner-pass",
                 users.findById(owner.getId()).orElseThrow().getPasswordHash()));
-
-        mvc.perform(put("/api/admin/users/" + owner.getId())
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"DISABLED\"}"))
-                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -459,8 +463,10 @@ class SaasIntegrationTest {
                 new TenantWechatConfigService.UpdateRequest("wx-app", "plain-secret", null, null,
                         null, null, null, null, null, "{}", true, false));
         assertTrue(updated.hasAppSecret());
-        assertTrue(wechatConfigRepository.findByTenantId(tenant.getId()).orElseThrow()
-                .getAppSecretCipher().startsWith("enc:v1:"));
+        String ciphertext = wechatConfigRepository.findByTenantId(tenant.getId()).orElseThrow()
+                .getAppSecretCipher();
+        assertTrue(ciphertext.startsWith("enc:v2:"));
+        assertFalse(ciphertext.contains("plain-secret"));
         assertEquals("plain-secret", wechatConfigs.runtime(tenant.getId()).appSecret());
 
         NotificationOutbox item = new NotificationOutbox();
@@ -475,6 +481,33 @@ class SaasIntegrationTest {
         outbox.saveAndFlush(item);
         outboxWorker.processBatch();
         assertEquals("MOCKED", outbox.findById(item.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void wechatLogoutRevokesRefreshTokenWithoutRequiringAnAccessToken() throws Exception {
+        Tenant tenant = tenant("wechat-logout-tenant", "ACTIVE");
+        String loginBody = objectMapper.writeValueAsString(Map.of(
+                "code", "logout-code", "tenantCode", tenant.getCode()));
+        String loginJson = mvc.perform(post("/api/wx/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode login = objectMapper.readTree(loginJson).path("data");
+        String refreshToken = login.path("refreshToken").asText();
+        assertFalse(refreshToken.isBlank());
+
+        mvc.perform(post("/api/wx/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        mvc.perform(post("/api/wx/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", refreshToken))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("REFRESH_INVALID"));
     }
 
     private Tenant tenant(String code, String status) {

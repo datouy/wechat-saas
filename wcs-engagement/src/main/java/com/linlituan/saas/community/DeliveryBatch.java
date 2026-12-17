@@ -1,5 +1,9 @@
 package com.linlituan.saas.community;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -15,7 +19,8 @@ import java.time.LocalDate;
 @Getter
 @Setter
 @NoArgsConstructor
-public class DeliveryBatch {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class DeliveryBatch implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

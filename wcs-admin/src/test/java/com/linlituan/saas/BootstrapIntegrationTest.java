@@ -16,7 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.url=jdbc:h2:mem:wechat_saas_bootstrap_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate",
-        "app.seed.enabled=true"
+        "app.seed.enabled=true",
+        "app.seed.admin-password=bootstrap-test-password",
+        "app.seed.platform-password=bootstrap-platform-password"
 })
 @ActiveProfiles("test")
 class BootstrapIntegrationTest {

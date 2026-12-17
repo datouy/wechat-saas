@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface WarehouseStockRepository extends JpaRepository<WarehouseStock, Long> {
     List<WarehouseStock> findByTenantIdAndWarehouseIdOrderBySkuIdAsc(Long tenantId, Long warehouseId);
     Optional<WarehouseStock> findByTenantIdAndWarehouseIdAndSkuId(Long tenantId, Long warehouseId, Long skuId);
+    List<WarehouseStock> findByTenantIdAndSkuId(Long tenantId, Long skuId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from WarehouseStock s where s.tenantId = :tenantId "

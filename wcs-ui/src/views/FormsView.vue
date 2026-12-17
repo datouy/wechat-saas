@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import type { FormRow, FormStatsRow } from '../types'
+import { label } from '../utils/labels'
 
 const rows = ref<FormRow[]>([])
 const loading = ref(true)
@@ -56,7 +57,7 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">FORMS</p><h2>问卷与表单</h2><p>社区反馈、需求收集与提交统计。</p></div>
+      <div><p class="eyebrow">问卷与表单</p><h2>问卷与表单</h2><p>社区反馈、需求收集与提交统计。</p></div>
       <button type="button" class="button primary" @click="openCreate">新建表单</button>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>
@@ -66,7 +67,7 @@ onMounted(load)
         <el-table-column prop="title" label="标题" min-width="160" />
         <el-table-column prop="description" label="说明" min-width="220" />
         <el-table-column label="字段数" width="90"><template #default="{ row }">{{ row.fields.length }}</template></el-table-column>
-        <el-table-column prop="status" label="状态" width="90" />
+        <el-table-column label="状态" width="90"><template #default="{ row }">{{ label('formStatus', row.status) }}</template></el-table-column>
         <el-table-column label="创建时间" min-width="160"><template #default="{ row }">{{ time(row.createdAt) }}</template></el-table-column>
         <el-table-column label="操作" width="100"><template #default="{ row }"><button type="button" class="text-link" @click="openStats(row)">查看统计</button></template></el-table-column>
       </el-table>

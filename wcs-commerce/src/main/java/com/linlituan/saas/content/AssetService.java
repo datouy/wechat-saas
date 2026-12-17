@@ -7,6 +7,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
@@ -44,28 +46,43 @@ public class AssetService {
         if (file.getSize() > maxBytes) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ASSET_TOO_LARGE", "素材大小超过限制");
         }
-        quotas.assertStorage(tenantId, file.getSize());
         String contentType = file.getContentType() == null ? "application/octet-stream" : file.getContentType().toLowerCase();
+        if ("image/jpg".equals(contentType)) contentType = "image/jpeg";
         if (!IMAGE_TYPES.contains(contentType) && !DOCUMENT_TYPES.contains(contentType)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ASSET_TYPE", "仅支持 JPG、PNG、WEBP、GIF 和 PDF");
         }
-        String extension = extension(file.getOriginalFilename(), contentType);
-        String key = UUID.randomUUID().toString().replace("-", "") + extension;
+        byte[] header;
         try (InputStream input = file.getInputStream()) {
-            AssetStoragePort.StoredAsset stored = storage.write(tenantId, key, contentType, file.getSize(), input);
+            header = input.readNBytes(16);
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ASSET_READ", "无法读取素材文件");
+        }
+        String detectedType = FileSignatureValidator.detect(header);
+        if (!contentType.equals(detectedType)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ASSET_SIGNATURE", "文件内容与声明类型不一致");
+        }
+        quotas.assertStorage(tenantId, file.getSize());
+        String extension = extension(file.getOriginalFilename(), detectedType);
+        String key = UUID.randomUUID().toString().replace("-", "") + extension;
+        boolean rollbackCleanupRegistered = false;
+        try (InputStream input = file.getInputStream()) {
+            AssetStoragePort.StoredAsset stored = storage.write(tenantId, key, detectedType, file.getSize(), input);
+            rollbackCleanupRegistered = registerRollbackCleanup(tenantId, key);
             Asset asset = new Asset();
             asset.setTenantId(tenantId);
             asset.setAssetKey(key);
             asset.setOriginalName(safeName(file.getOriginalFilename()));
-            asset.setMimeType(contentType);
+            asset.setMimeType(detectedType);
             asset.setSizeBytes(file.getSize());
             asset.setProvider(storage.provider());
             asset.setUrl(stored.url());
             asset.setCreatedBy(userId);
-            return AssetView.from(assets.save(asset));
+            return AssetView.from(assets.saveAndFlush(asset));
         } catch (ApiException ex) {
+            if (!rollbackCleanupRegistered) storage.delete(tenantId, key);
             throw ex;
         } catch (Exception ex) {
+            if (!rollbackCleanupRegistered) storage.delete(tenantId, key);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "ASSET_UPLOAD", "素材上传失败");
         }
     }
@@ -81,8 +98,33 @@ public class AssetService {
     public void delete(Long tenantId, Long id) {
         Asset asset = assets.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSET_NOT_FOUND", "素材不存在"));
-        storage.delete(tenantId, asset.getAssetKey());
         assets.delete(asset);
+        assets.flush();
+        registerDeleteAfterCommit(tenantId, asset.getAssetKey());
+    }
+
+    private boolean registerRollbackCleanup(Long tenantId, String key) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return false;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) storage.delete(tenantId, key);
+            }
+        });
+        return true;
+    }
+
+    private void registerDeleteAfterCommit(Long tenantId, String key) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            storage.delete(tenantId, key);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                storage.delete(tenantId, key);
+            }
+        });
     }
 
     private String extension(String name, String contentType) {

@@ -1,0 +1,16 @@
+[Unit]
+Description=Back up wechat-saas MySQL and MinIO data
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=wechat-saas
+WorkingDirectory=/opt/wechat-saas
+Environment=ENV_FILE=/opt/wechat-saas/.env
+ExecStart=/opt/wechat-saas/scripts/backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+PrivateTmp=true
+NoNewPrivileges=true

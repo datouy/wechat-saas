@@ -53,21 +53,23 @@ public class CartService {
         if (request == null || request.productId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "请选择商品");
         }
+        int quantity = validatedQuantity(request.quantity());
         members.findByIdAndTenantIdForUpdate(memberId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会员不存在"));
         Product product = products.findByIdAndTenantIdAndOnSaleTrue(request.productId(), tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在或已下架"));
         ProductSku sku = resolveSku(tenantId, product, request.skuId());
-        int quantity = Math.max(1, request.quantity() == null ? 1 : request.quantity());
         CartItem item = cart.findByTenantIdAndMemberIdAndSkuId(tenantId, memberId, sku.getId())
                 .orElseGet(CartItem::new);
         item.setTenantId(tenantId);
         item.setMemberId(memberId);
         item.setProductId(product.getId());
         item.setSkuId(sku.getId());
-        int target = quantity + (item.getId() == null ? 0 : item.getQuantity());
+        long currentQuantity = item.getId() == null ? 0L : item.getQuantity();
+        long target = (long) quantity + currentQuantity;
+        if (target > CartDtos.MAX_LINE_QUANTITY) throw invalidQuantity();
         if (target > sku.getStock()) throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "SKU 库存不足");
-        item.setQuantity(target);
+        item.setQuantity((int) target);
         CartItem saved = cart.save(item);
         behavior.recordCartAdd(tenantId, memberId, product.getId(), sku.getId(), quantity);
         return toView(saved, product, sku);
@@ -75,12 +77,12 @@ public class CartService {
 
     @Transactional
     public CartDtos.CartView update(Long tenantId, Long memberId, Long id, CartDtos.UpdateRequest request) {
+        int quantity = validatedQuantity(request == null ? null : request.quantity());
         CartItem item = requireItem(tenantId, memberId, id);
         Product product = products.findByIdAndTenantIdAndOnSaleTrue(item.getProductId(), tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "PRODUCT_OFFLINE", "商品已下架"));
         ProductSku sku = request != null && request.skuId() != null
                 ? resolveSku(tenantId, product, request.skuId()) : requireSku(tenantId, product, item.getSkuId());
-        int quantity = request == null || request.quantity() == null ? 1 : Math.max(1, request.quantity());
         if (quantity > sku.getStock()) throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "SKU 库存不足");
         if (!sku.getId().equals(item.getSkuId())) {
             cart.findByTenantIdAndMemberIdAndSkuId(tenantId, memberId, sku.getId()).ifPresent(existing -> {
@@ -105,6 +107,17 @@ public class CartService {
     private CartItem requireItem(Long tenantId, Long memberId, Long id) {
         return cart.findByIdAndTenantIdAndMemberId(id, tenantId, memberId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "购物车商品不存在"));
+    }
+
+    private int validatedQuantity(Integer quantity) {
+        if (quantity == null) return 1;
+        if (quantity < 1 || quantity > CartDtos.MAX_LINE_QUANTITY) throw invalidQuantity();
+        return quantity;
+    }
+
+    private ApiException invalidQuantity() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION",
+                "商品数量必须在 1 到 " + CartDtos.MAX_LINE_QUANTITY + " 之间");
     }
 
     private ProductSku resolveSku(Long tenantId, Product product, Long skuId) {

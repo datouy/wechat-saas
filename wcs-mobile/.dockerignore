@@ -1,0 +1,10 @@
+node_modules
+dist
+unpackage
+coverage
+.env
+.env.*
+*.log
+.git
+.idea
+.vscode

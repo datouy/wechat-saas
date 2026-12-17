@@ -42,9 +42,12 @@ public class MemberAppointmentController {
     }
 
     @GetMapping("/appointments")
-    public ApiResponse<List<AppointmentDtos.AppointmentView>> mine() {
+    public ApiResponse<List<AppointmentDtos.AppointmentView>> mine(@RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
         TenantContext.Context context = TenantContext.require();
-        return ApiResponse.ok(service.mine(context.tenantId(), context.userId()).stream().map(service::appointmentView).toList());
+        return ApiResponse.ok((page == null ? service.mine(context.tenantId(), context.userId())
+                : service.mine(context.tenantId(), context.userId(), page, size == null ? 20 : size))
+                .stream().map(service::appointmentView).toList());
     }
 }
 

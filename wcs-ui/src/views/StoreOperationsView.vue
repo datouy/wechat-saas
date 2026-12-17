@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import type { ProductRow, StoreRow, TenantQuotaUsageRow, WarehouseRow, WarehouseStockRow } from '../types'
+import { label } from '../utils/labels'
 
 const loading = ref(true)
 const stores = ref<StoreRow[]>([])
@@ -140,12 +141,12 @@ onMounted(async () => { await load(); await loadStocks() })
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">STORE NETWORK</p><h2>多门店与仓库</h2><p>门店决定员工数据范围，仓库维护独立 SKU 库存与锁定数量。</p></div>
+      <div><p class="eyebrow">门店网络</p><h2>多门店与仓库</h2><p>门店决定员工数据范围，仓库维护独立 SKU 库存与锁定数量。</p></div>
       <button class="button" type="button" :disabled="loading" @click="load">刷新</button>
     </section>
 
     <section v-if="usage" class="quota-grid">
-      <article class="glass-card quota-card"><span>套餐 {{ usage.planCode }}</span><strong>{{ usage.memberCount }}/{{ usage.maxMembers }}</strong><small>会员</small><div><i :style="{ width: percent(usage.memberCount, usage.maxMembers) + '%' }"></i></div></article>
+      <article class="glass-card quota-card"><span>套餐 {{ label('servicePlan', usage.planCode, '自定义套餐') }}</span><strong>{{ usage.memberCount }}/{{ usage.maxMembers }}</strong><small>会员</small><div><i :style="{ width: percent(usage.memberCount, usage.maxMembers) + '%' }"></i></div></article>
       <article class="glass-card quota-card"><span>商品配额</span><strong>{{ usage.productCount }}/{{ usage.maxProducts }}</strong><small>商品</small><div><i :style="{ width: percent(usage.productCount, usage.maxProducts) + '%' }"></i></div></article>
       <article class="glass-card quota-card"><span>团队与门店</span><strong>{{ usage.staffCount }}/{{ usage.maxStaff }}</strong><small>员工 · {{ usage.storeCount }}/{{ usage.maxStores }} 门店</small><div><i :style="{ width: percent(usage.staffCount, usage.maxStaff) + '%' }"></i></div></article>
       <article class="glass-card quota-card"><span>素材空间</span><strong>{{ usage.storageUsedMb }}/{{ usage.maxStorageMb }} MB</strong><small>对象存储</small><div><i :style="{ width: percent(usage.storageUsedMb, usage.maxStorageMb) + '%' }"></i></div></article>

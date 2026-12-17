@@ -1,5 +1,9 @@
 package com.linlituan.saas.audit;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -18,7 +22,8 @@ import java.time.Instant;
 @Getter
 @Setter
 @NoArgsConstructor
-public class AuditLog {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class AuditLog implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

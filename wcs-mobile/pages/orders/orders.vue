@@ -1,6 +1,8 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { ref } from 'vue'
 import { api } from '../../api/client'
+import { label } from '../../utils/labels'
 
 const orders = ref([])
 const loading = ref(true)
@@ -38,7 +40,7 @@ async function pay(order) {
         uni.showToast({ title: '支付成功', icon: 'success' })
       }
     } else {
-      uni.showToast({ title: 'Mock 支付完成', icon: 'success' })
+      uni.showToast({ title: '模拟支付完成', icon: 'success' })
     }
     await load()
   } catch (err) {
@@ -88,6 +90,10 @@ function openInvoice(order) {
   uni.navigateTo({ url: `/pages/invoices/invoices?orderId=${order.id}` })
 }
 
+function openAfterSale(order) {
+  uni.navigateTo({ url: `/pages/after-sales/after-sales?orderId=${order.id}` })
+}
+
 function requestWechatPayment(payment) {
   return new Promise((resolve, reject) => {
     if (typeof uni.requestPayment !== 'function') {
@@ -109,9 +115,12 @@ function requestWechatPayment(payment) {
 
 async function load() {
   if (!uni.getStorageSync('wechat_saas_token')) {
+    loading.value = false
     uni.navigateTo({ url: '/pages/login/login' })
     return
   }
+  loading.value = true
+  error.value = ''
   try {
     const result = await api.orders()
     orders.value = result || []
@@ -122,26 +131,27 @@ async function load() {
   }
 }
 
-onMounted(load)
+onShow(load)
 </script>
 
 <template>
   <view class="page-pad">
-    <view class="eyebrow">MY ORDERS</view>
+    <view class="eyebrow">订单中心</view>
     <view class="page-title">我的订单</view>
     <view v-if="error" class="error-line">{{ error }}</view>
     <view v-if="loading" class="loading glass">正在加载…</view>
     <view v-else-if="orders.length === 0" class="loading glass">还没有订单，去社区好物看看吧。</view>
     <view v-else class="list">
       <view v-for="order in orders" :key="order.id" class="item glass">
-        <view class="item-top"><text class="order-no">{{ order.orderNo }}</text><text class="pill">{{ order.status }}</text></view>
-        <view class="item-mid"><text class="amount">{{ money(order.payAmountCent) }}</text><text class="muted">{{ order.pickupPointName || order.deliveryType }}</text></view>
+        <view class="item-top"><text class="order-no">{{ order.orderNo }}</text><text class="pill">{{ label('orderStatus', order.status) }}</text></view>
+        <view class="item-mid"><text class="amount">{{ money(order.payAmountCent) }}</text><text class="muted">{{ order.pickupPointName || label('deliveryType', order.deliveryType, '待确认') }}</text></view>
         <view class="discount-line"><text v-if="order.couponAmountCent">券 {{ money(order.couponAmountCent) }}</text><text v-if="order.marketingDiscountCent">活动 {{ money(order.marketingDiscountCent) }}</text><text v-if="order.memberDiscountCent">{{ order.memberLevelName || '会员' }}优惠 {{ money(order.memberDiscountCent) }}</text></view>
-        <view class="item-bottom"><text>{{ time(order.createdAt) }}</text><text>{{ order.paymentMode === 'WECHAT_MOCK' ? 'Mock 支付' : '微信支付' }}</text></view>
+        <view class="item-bottom"><text>{{ time(order.createdAt) }}</text><text>{{ label('paymentMode', order.paymentMode, '待支付') }}</text></view>
         <view class="order-actions">
           <button v-if="order.status === 'PENDING'" class="pay-button" :disabled="payingOrderId === order.id" @click.stop="pay(order)">{{ payingOrderId === order.id ? '处理中…' : '去支付' }}</button>
           <button v-if="order.deliveryType === 'PICKUP' && ['PAID','DELIVERING'].includes(order.status)" class="mini-action" @click.stop="showPickup(order)">自提码</button>
           <button v-if="order.logisticsNo || order.logisticsCompany" class="mini-action" @click.stop="showLogistics(order)">物流</button>
+          <button v-if="['PAID','DELIVERING','COMPLETED'].includes(order.status)" class="mini-action" @click.stop="openAfterSale(order)">售后</button>
           <button v-if="order.status === 'COMPLETED'" class="mini-action" @click.stop="openReview(order)">评价</button>
           <button v-if="['PAID','DELIVERING','COMPLETED'].includes(order.status)" class="mini-action" @click.stop="openInvoice(order)">发票</button>
         </view>
@@ -149,7 +159,7 @@ onMounted(load)
     </view>
     <view v-if="logisticsOrder || pickup" class="overlay" @click.self="closeOverlay">
       <view class="overlay-card glass">
-        <view class="overlay-head"><view><view class="eyebrow">{{ pickup ? 'PICKUP PASS' : 'LOGISTICS' }}</view><view class="overlay-title">{{ pickup ? '自提核销码' : '物流轨迹' }}</view></view><text class="close" @click="closeOverlay">×</text></view>
+        <view class="overlay-head"><view><view class="eyebrow">{{ pickup ? '自提凭证' : '物流进度' }}</view><view class="overlay-title">{{ pickup ? '自提核销码' : '物流轨迹' }}</view></view><text class="close" @click="closeOverlay">×</text></view>
         <view v-if="overlayLoading" class="muted">加载中…</view>
         <template v-else-if="pickup">
           <image v-if="pickup.image" :src="pickup.image" mode="widthFix" class="qr-image" />
@@ -158,7 +168,7 @@ onMounted(load)
           <view class="muted">请向自提点出示二维码或核销码。</view>
         </template>
         <view v-else-if="logisticsOrder" class="track-list">
-          <view v-for="track in logisticsTracks" :key="track.id" class="track-row"><view class="track-dot"></view><view><view>{{ track.description }}</view><text>{{ time(track.nodeTime) }} · {{ track.status || 'UPDATE' }}</text></view></view>
+          <view v-for="track in logisticsTracks" :key="track.id" class="track-row"><view class="track-dot"></view><view><view>{{ track.description }}</view><text>{{ time(track.nodeTime) }} · {{ label('logisticsStatus', track.status, '物流更新') }}</text></view></view>
           <view v-if="logisticsTracks.length === 0" class="muted">暂无物流节点</view>
         </view>
       </view>

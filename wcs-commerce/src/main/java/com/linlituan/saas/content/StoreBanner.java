@@ -1,5 +1,9 @@
 package com.linlituan.saas.content;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -11,7 +15,8 @@ import java.time.Instant;
 @Entity
 @Table(name = "saas_store_banners")
 @Getter @Setter @NoArgsConstructor
-public class StoreBanner {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class StoreBanner implements TenantScoped {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false) private Long tenantId;
     @Column(length = 80) private String title;

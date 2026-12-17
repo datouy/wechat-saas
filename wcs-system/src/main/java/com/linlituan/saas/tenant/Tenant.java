@@ -11,11 +11,14 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.FilterDef;
+import org.hibernate.annotations.ParamDef;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "saas_tenants")
+@FilterDef(name = "tenantBoundary", parameters = @ParamDef(name = "tenantId", type = Long.class))
 @Getter
 @Setter
 @NoArgsConstructor

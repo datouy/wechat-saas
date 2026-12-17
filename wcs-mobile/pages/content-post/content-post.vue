@@ -6,6 +6,7 @@ import { api } from '../../api/client'
 const post = ref(null)
 const products = ref([])
 const loading = ref(true)
+const error = ref('')
 
 function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
@@ -17,12 +18,12 @@ function openProduct(product) {
 
 onLoad(async options => {
   try {
-    post.value = await api.contentPost(options.id)
+    post.value = await api.contentPost(options?.id)
     let ids = []
     try { ids = JSON.parse(post.value.productIdsJson || '[]') } catch { ids = [] }
     products.value = (await Promise.all(ids.slice(0, 8).map(id => api.product(id).catch(() => null)))).filter(Boolean)
   } catch (err) {
-    uni.showToast({ title: err.message || '内容加载失败', icon: 'none' })
+    error.value = err.message || '内容加载失败'
   } finally {
     loading.value = false
   }
@@ -32,9 +33,10 @@ onLoad(async options => {
 <template>
   <view class="page-pad">
     <view v-if="loading" class="state glass">正在打开内容…</view>
+    <view v-else-if="error" class="state glass error">{{ error }}</view>
     <template v-else-if="post">
       <image v-if="post.coverUrl" :src="post.coverUrl" mode="widthFix" class="cover" />
-      <view class="eyebrow">NEIGHBORHOOD JOURNAL</view>
+      <view class="eyebrow">邻里生活</view>
       <view class="page-title">{{ post.title }}</view>
       <view class="summary">{{ post.summary }}</view>
       <view v-if="post.contentHtml" class="rich glass"><rich-text :nodes="post.contentHtml" /></view>
@@ -56,4 +58,5 @@ onLoad(async options => {
 .product-name { font-weight: 700; }
 .muted { margin-top: 5rpx; color: #7d685e; font-size: 19rpx; }
 .state { margin-top: 22rpx; padding: 42rpx; text-align: center; color: #7d685e; }
+.state.error { color: #9f3f32; background: rgba(163,59,47,.12); }
 </style>

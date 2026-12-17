@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api/client'
 import type { OrderPageRow } from '../types'
+import { label } from '../utils/labels'
 
 const orders = ref<OrderPageRow[]>([])
 const status = ref('')
@@ -24,7 +25,7 @@ const refundKey = ref('')
 const statuses = [
   { value: '', label: '全部' },
   { value: 'PENDING', label: '待支付' },
-  { value: 'PAID', label: '已支付' },
+  { value: 'PAID', label: '待发货' },
   { value: 'DELIVERING', label: '配送中' },
   { value: 'COMPLETED', label: '已完成' },
   { value: 'REFUNDED', label: '已退款' },
@@ -199,7 +200,7 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">FULFILLMENT</p><h2>订单履约</h2><p>从支付、发货到退款，状态清晰，动作可追溯。</p></div>
+      <div><p class="eyebrow">订单履约</p><h2>订单履约</h2><p>从支付、发货到退款，状态清晰，动作可追溯。</p></div>
       <span class="online-pill"><i></i> {{ orders.length }} 条记录</span>
     </section>
     <div class="orders-toolbar">
@@ -218,7 +219,7 @@ onMounted(load)
         <el-table-column label="实付" width="110"><template #default="{ row }">{{ money(row.payAmountCent) }}</template></el-table-column>
         <el-table-column label="优惠" width="150"><template #default="{ row }"><small>活动 {{ money(row.marketingDiscountCent) }} · 会员 {{ money(row.memberDiscountCent) }}</small></template></el-table-column>
         <el-table-column label="退款" width="150"><template #default="{ row }">{{ money(row.refundedAmountCent) }}<small v-if="row.refundProcessingAmountCent" class="muted"> · 处理中 {{ money(row.refundProcessingAmountCent) }}</small></template></el-table-column>
-        <el-table-column label="状态" width="105"><template #default="{ row }"><span class="status-pill">{{ row.status }}</span></template></el-table-column>
+        <el-table-column label="状态" width="105"><template #default="{ row }"><span class="status-pill">{{ label('orderStatus', row.status) }}</span></template></el-table-column>
         <el-table-column label="物流" min-width="130"><template #default="{ row }"><span v-if="row.logisticsNo">{{ row.logisticsCompany }} {{ row.logisticsNo }}</span><span v-else class="muted">-</span></template></el-table-column>
         <el-table-column label="创建时间" min-width="150"><template #default="{ row }">{{ time(row.createdAt) }}</template></el-table-column>
         <el-table-column label="操作" width="230">

@@ -1,5 +1,9 @@
 package com.linlituan.saas.product;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -19,7 +23,8 @@ import java.time.Instant;
 @Getter
 @Setter
 @NoArgsConstructor
-public class ProductCategory {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class ProductCategory implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

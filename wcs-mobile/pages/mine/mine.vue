@@ -1,10 +1,13 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
+import { ref } from 'vue'
+import { api, clearSession } from '../../api/client'
+import { label } from '../../utils/labels'
 
 const user = ref(null)
 const tenant = ref(null)
 
-onMounted(() => {
+onShow(() => {
   try {
     user.value = uni.getStorageSync('wechat_saas_user') || null
     tenant.value = uni.getStorageSync('wechat_saas_tenant') || null
@@ -14,22 +17,33 @@ onMounted(() => {
 })
 
 function logout() {
-  uni.removeStorageSync('wechat_saas_token')
-  uni.removeStorageSync('wechat_saas_user')
-  uni.removeStorageSync('wechat_saas_tenant')
-  uni.navigateTo({ url: '/pages/login/login' })
+  uni.showModal({
+    title: '退出登录',
+    content: '确定要退出当前会员账号吗？',
+    confirmText: '退出',
+    confirmColor: '#9f3f32',
+    success: async result => {
+      if (!result.confirm) return
+      const refreshToken = uni.getStorageSync('wechat_saas_refresh_token') || ''
+      if (refreshToken) {
+        try { await api.logout(refreshToken) } catch { /* 本地会话仍需清理 */ }
+      }
+      clearSession()
+      uni.reLaunch({ url: '/pages/login/login' })
+    }
+  })
 }
 </script>
 
 <template>
   <view class="page-pad">
-    <view class="eyebrow">MY NEIGHBORHOOD</view>
+    <view class="eyebrow">会员中心</view>
     <view class="page-title">我的</view>
     <view class="profile glass">
       <view class="avatar">{{ user && user.nickname ? user.nickname.slice(0, 1) : '邻' }}</view>
       <view class="profile-main">
         <view class="profile-name">{{ user && user.nickname ? user.nickname : '邻里会员' }}</view>
-        <view class="profile-role">{{ user && user.role ? user.role : '社区会员' }} · {{ tenant && tenant.name ? tenant.name : '邻里团' }}</view>
+        <view class="profile-role">{{ label('role', user && user.role, '社区会员') }} · {{ tenant && tenant.name ? tenant.name : '邻里团' }}</view>
       </view>
     </view>
     <view class="menu glass">

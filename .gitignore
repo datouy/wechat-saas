@@ -19,3 +19,7 @@ archive/
 backups/
 work/
 
+# Local smoke-test output and temporary databases
+tests/runtime-smoke/
+tests/test-data-*/
+

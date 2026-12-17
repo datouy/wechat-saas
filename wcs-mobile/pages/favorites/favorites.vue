@@ -5,6 +5,7 @@ import { api } from '../../api/client'
 
 const products = ref([])
 const loading = ref(true)
+const error = ref('')
 
 function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
@@ -12,10 +13,11 @@ function money(cents) {
 
 async function load() {
   loading.value = true
+  error.value = ''
   try {
     products.value = await api.favorites()
   } catch (err) {
-    uni.showToast({ title: err.message || '收藏加载失败', icon: 'none' })
+    error.value = err.message || '收藏加载失败'
   } finally {
     loading.value = false
   }
@@ -40,9 +42,10 @@ onShow(load)
 
 <template>
   <view class="page-pad">
-    <view class="eyebrow">SAVED FOR LATER</view>
+    <view class="eyebrow">收藏好物</view>
     <view class="page-title">我的收藏</view>
     <view v-if="loading" class="state glass">正在读取收藏…</view>
+    <view v-else-if="error" class="state glass error">{{ error }}<button class="retry" @click="load">重新加载</button></view>
     <view v-else-if="products.length === 0" class="state glass">还没有收藏，去社区好物逛逛吧。</view>
     <view v-else class="grid">
       <view v-for="product in products" :key="product.id" class="card glass" @click="open(product)">
@@ -65,4 +68,6 @@ onShow(load)
 .foot { margin-top: 10rpx; display: flex; align-items: center; justify-content: space-between; font-size: 22rpx; }
 .remove { color: #9f3f32; font-size: 19rpx; }
 .state { margin-top: 24rpx; padding: 46rpx; text-align: center; color: #7d685e; font-size: 22rpx; }
+.state.error { color: #9f3f32; background: rgba(163,59,47,.12); }
+.retry { margin-top: 18rpx; min-height: 62rpx; border-radius: 999rpx; background: rgba(196,91,60,.14); color: #a7462e; font-size: 21rpx; }
 </style>

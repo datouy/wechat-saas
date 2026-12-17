@@ -1,5 +1,6 @@
 package com.linlituan.saas.order;
 
+import com.linlituan.saas.scheduling.ScheduledJobLocked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +26,7 @@ public class OrderExpiryWorker {
 
     @Scheduled(fixedDelayString = "${app.order.poll-ms:60000}",
             initialDelayString = "${app.order.initial-delay-ms:60000}")
+    @ScheduledJobLocked(key = "order-expiry", leaseSeconds = 300)
     public void cancelExpiredOrders() {
         for (Order order : orders.findTop100ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(
                 "PENDING", Instant.now().minus(expireMinutes, ChronoUnit.MINUTES))) {

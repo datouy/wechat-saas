@@ -1,7 +1,23 @@
 <script>
+function launchHints(options = {}) {
+  let scene = ''
+  let tenantCode = ''
+  // options.scene 在 uni-app 中同时可能是“启动场景值”（如 H5 的 1001），不能当作商户码。
+  // 小程序码里的业务 scene 位于 options.query.scene；仅兼容非数字的顶层字符串入口。
+  const rawScene = options.query?.scene ?? (typeof options.scene === 'string' ? options.scene : '')
+  try { scene = decodeURIComponent(rawScene || '') } catch { scene = String(rawScene || '') }
+  const rawQuery = scene && scene.includes('=') ? scene : (options.query?.q || '')
+  const pairs = new URLSearchParams(rawQuery)
+  tenantCode = options.query?.tenant || pairs.get('tenant') || pairs.get('tenantCode') || pairs.get('t') || ''
+  if (scene.startsWith('tenant:')) tenantCode = scene.slice(7)
+  if (!tenantCode && scene && !scene.includes('=') && !scene.startsWith('tenant:')) tenantCode = scene
+  if (tenantCode) uni.setStorageSync('wechat_saas_tenant_code', tenantCode)
+  if (scene) uni.setStorageSync('wechat_saas_tenant_scene', scene)
+}
+
 export default {
-  onLaunch() {
-    console.log('邻里团 mobile launched')
+  onLaunch(options) {
+    launchHints(options)
   }
 }
 </script>

@@ -91,7 +91,7 @@ onBeforeUnmount(stopCamera)
 <template>
   <div class="view-stack verify-page">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">PICKUP DESK</p><h2>扫码核销</h2><p>店员可直接扫描会员自提二维码，也支持手工输入自提码。</p></div>
+      <div><p class="eyebrow">自提核销台</p><h2>扫码核销</h2><p>店员可直接扫描会员自提二维码，也支持手工输入自提码。</p></div>
       <span class="online-pill"><i></i> 核销台在线</span>
     </section>
 
@@ -105,8 +105,8 @@ onBeforeUnmount(stopCamera)
       </div>
 
       <div class="glass-card result-card" :class="{ success: lastResult }">
-        <template v-if="lastResult"><span class="success-mark">✓</span><p class="eyebrow">LAST VERIFIED</p><h3>{{ lastResult.orderNo }}</h3><p>{{ lastResult.memberName }} · {{ lastResult.pickupPointName || '自提点' }}</p><strong>核销成功</strong></template>
-        <template v-else><span class="wait-mark">邻</span><p class="eyebrow">WAITING</p><h3>等待扫码</h3><p>最近一笔核销结果会显示在这里。</p></template>
+        <template v-if="lastResult"><span class="success-mark">✓</span><p class="eyebrow">最近核销</p><h3>{{ lastResult.orderNo }}</h3><p>{{ lastResult.memberName }} · {{ lastResult.pickupPointName || '自提点' }}</p><strong>核销成功</strong></template>
+        <template v-else><span class="wait-mark">邻</span><p class="eyebrow">等待扫码</p><h3>等待扫码</h3><p>最近一笔核销结果会显示在这里。</p></template>
       </div>
     </section>
 

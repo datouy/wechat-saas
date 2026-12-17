@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api/client'
 import type { GroupBuyRow, ProductRow, ProductSkuRow } from '../types'
+import { label } from '../utils/labels'
 
 const rows = ref<GroupBuyRow[]>([])
 const products = ref<ProductRow[]>([])
@@ -19,8 +20,6 @@ const form = reactive({
 
 function money(cents: number) { return '¥' + (Number(cents || 0) / 100).toFixed(2) }
 function time(value: string) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '' }
-function statusLabel(status: string) { return ({ OPEN: '拼团中', SUCCESS: '已成团', FAILED: '未成团', CANCELLED: '已取消' } as Record<string,string>)[status] || status }
-
 async function load() {
   loading.value = true
   error.value = ''
@@ -85,17 +84,17 @@ onMounted(load)
 
 <template>
   <div class="view-stack">
-    <section class="view-head glass-card"><div><p class="eyebrow">GROUP SESSIONS</p><h2>社区拼团</h2><p>团长开团、邀请码参团，按已支付人数成团，超时自动失败并退款。</p></div><button type="button" class="button primary" @click="openCreate">创建拼团活动</button></section>
+    <section class="view-head glass-card"><div><p class="eyebrow">社区拼团</p><h2>社区拼团</h2><p>团长开团、邀请码参团，按已支付人数成团，超时自动失败并退款。</p></div><button type="button" class="button primary" @click="openCreate">创建拼团活动</button></section>
     <div v-if="error" class="form-error">{{ error }}</div>
     <el-skeleton v-if="loading" :rows="5" animated />
     <section v-else class="group-grid">
       <article v-for="row in rows" :key="row.id" class="glass-card group-card" v-tilt>
-        <div class="group-top"><span class="eyebrow">{{ row.productName }} · {{ row.skuName }}</span><span class="status-pill">{{ row.status }}</span></div>
+        <div class="group-top"><span class="eyebrow">{{ row.productName }} · {{ row.skuName }}</span><span class="status-pill">{{ label('groupBuyStatus', row.status) }}</span></div>
         <h3>{{ row.title }}</h3>
         <p>{{ row.description || '邻里一起买，人齐享团购价' }}</p>
         <div class="price-line"><strong>{{ money(row.groupPriceCent) }}</strong><span>成团 {{ row.minParticipants }} 人 · 上限 {{ row.maxParticipants }} 人 · 每人限 1 单</span></div>
         <div class="session-list">
-          <div v-for="session in row.sessions.slice(0, 5)" :key="session.id" class="session-row"><div><strong>{{ session.leaderName }} 的团</strong><small>邀请码 {{ session.inviteCode }}</small></div><div><span>{{ session.paidCount }}/{{ session.requiredParticipants }} 已付</span><small>{{ statusLabel(session.status) }} · {{ time(session.endAt) }}</small></div></div>
+          <div v-for="session in row.sessions.slice(0, 5)" :key="session.id" class="session-row"><div><strong>{{ session.leaderName }} 的团</strong><small>邀请码 {{ session.inviteCode }}</small></div><div><span>{{ session.paidCount }}/{{ session.requiredParticipants }} 已付</span><small>{{ label('groupSessionStatus', session.status) }} · {{ time(session.endAt) }}</small></div></div>
           <div v-if="!row.sessions.length" class="empty-mini">暂无团次</div>
         </div>
         <div class="group-foot"><small>活动截止 {{ time(row.endAt) }}</small><button v-if="row.status !== 'CANCELLED'" type="button" class="text-link danger" @click="cancel(row)">取消活动</button></div>

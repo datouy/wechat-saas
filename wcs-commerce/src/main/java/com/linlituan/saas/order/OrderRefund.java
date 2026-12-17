@@ -10,15 +10,18 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Filter;
+import com.linlituan.saas.tenant.TenantScoped;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "saas_order_refunds")
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
 @Getter
 @Setter
 @NoArgsConstructor
-public class OrderRefund {
+public class OrderRefund implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -38,11 +41,17 @@ public class OrderRefund {
     @Column(nullable = false)
     private Long amountCent;
 
+    // Null means the caller requested the remaining refundable amount.
+    private Long requestedAmountCent;
+
     @Column(nullable = false, length = 200)
     private String reason;
 
     @Column(nullable = false, length = 24)
     private String status;
+
+    @Column(length = 500)
+    private String errorMessage;
 
     @Column(length = 96)
     private String idempotencyKey;
@@ -50,5 +59,10 @@ public class OrderRefund {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    private Instant submittingAt;
+
+    @Column(nullable = false)
+    private boolean compensation = false;
 }
 

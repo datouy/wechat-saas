@@ -1,13 +1,15 @@
 package com.linlituan.saas.promotion.seckill;
 
-import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.promotion.MarketingActivity;
 import com.linlituan.saas.promotion.MarketingActivityRepository;
 import com.linlituan.saas.risk.RiskControlService;
+import com.linlituan.saas.common.ApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
@@ -20,15 +22,19 @@ public class SeckillOrderService {
     private final SeckillOrderRequestRepository requests;
     private final SeckillRedisService redis;
     private final RiskControlService risk;
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
 
     public SeckillOrderService(MarketingActivityRepository activities, MemberRepository members,
                                SeckillOrderRequestRepository requests, SeckillRedisService redis,
-                               RiskControlService risk) {
+                               RiskControlService risk, org.springframework.transaction.PlatformTransactionManager transactionManager) {
         this.activities = activities;
         this.members = members;
         this.requests = requests;
         this.redis = redis;
         this.risk = risk;
+        this.transactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        this.transactions.setPropagationBehavior(
+                org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Transactional
@@ -51,9 +57,17 @@ public class SeckillOrderService {
         String key = normalizeKey(idempotencyKey);
         SeckillOrderRequest existing = requests.findByTenantIdAndMemberIdAndIdempotencyKey(
                 tenantId, memberId, key).orElse(null);
-        if (existing != null) return SeckillDtos.RequestView.from(existing);
+        if (existing != null) {
+            if (!existing.getActivityId().equals(activityId) || !existing.getQuantity().equals(body.quantity())
+                    || !existing.getSkuId().equals(activity.getSkuId())) {
+                throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_CONFLICT", "幂等键已用于其他秒杀请求");
+            }
+            if (!existing.getRedisRestored() && !"FAILED".equals(existing.getStatus())) {
+                redis.reserve(tenantId, activity, memberId, existing.getId(), existing.getQuantity());
+            }
+            return SeckillDtos.RequestView.from(existing);
+        }
 
-        redis.reserve(tenantId, activity, memberId, body.quantity());
         SeckillOrderRequest request = new SeckillOrderRequest();
         request.setTenantId(tenantId);
         request.setMemberId(memberId);
@@ -69,13 +83,28 @@ public class SeckillOrderService {
         request.setCouponId(body.couponId());
         request.setRemark(trim(body.remark(), 200));
         request.setStatus("REQUESTED");
-        try {
-            requests.saveAndFlush(request);
-        } catch (RuntimeException ex) {
-            redis.restore(tenantId, activity.getId(), memberId, body.quantity());
-            throw ex;
-        }
-        redis.publish(request.getId());
+        request.setRedisRestored(false);
+        request = requests.saveAndFlush(request);
+        final SeckillOrderRequest durableRequest = request;
+        // The request row is durable before Redis is touched. A rollback leaves no
+        // reservation; a retry with the same key repeats the request-idempotent script.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try {
+                redis.reserve(tenantId, activity, memberId, durableRequest.getId(), durableRequest.getQuantity());
+                } catch (RuntimeException ex) {
+                    transactions.executeWithoutResult(status -> {
+                        SeckillOrderRequest current = requests.findForUpdate(durableRequest.getId()).orElseThrow();
+                        current.setStatus("FAILED");
+                        current.setErrorMessage(ex.getMessage());
+                        current.setRedisRestored(redis.restore(tenantId, activity.getId(), memberId,
+                                durableRequest.getId(), durableRequest.getQuantity()));
+                        requests.save(current);
+                    });
+                    throw ex;
+                }
+            }
+        });
         return SeckillDtos.RequestView.from(request);
     }
 

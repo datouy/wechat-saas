@@ -1,5 +1,9 @@
 package com.linlituan.saas.content;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -12,7 +16,8 @@ import java.time.Instant;
 @Entity
 @Table(name = "saas_store_pages")
 @Getter @Setter @NoArgsConstructor
-public class StorePage {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class StorePage implements TenantScoped {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false) private Long tenantId;
     @Column(nullable = false, length = 80) private String slug;

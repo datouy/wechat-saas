@@ -53,7 +53,7 @@ onUnload(() => clearInterval(timer))
 
 <template>
   <view class="page-pad service-page">
-    <view class="topline"><view><view class="eyebrow">NEIGHBORHOOD CARE</view><view class="page-title">在线客服</view></view><view class="online"><view class="online-dot"></view> 在线</view></view>
+    <view class="topline"><view><view class="eyebrow">邻里服务</view><view class="page-title">在线客服</view></view><view class="online"><view class="online-dot"></view> 在线</view></view>
     <view class="hint">关于订单、自提、配送和售后的消息都会保存在这里。</view>
     <view class="chat glass">
       <scroll-view scroll-y class="messages" :scroll-into-view="scrollTarget" scroll-with-animation>

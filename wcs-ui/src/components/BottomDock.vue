@@ -2,25 +2,19 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../store/auth'
+import { canAccessNavigation, PLATFORM_NAVIGATION, visibleNavigation } from '../utils/navigation'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const adminItems = [
-  { path: '/dashboard', icon: '今', label: '今天' },
-  { path: '/products', icon: '商', label: '商品' },
-  { path: '/orders', icon: '单', label: '订单' },
-  { path: '/members', icon: '客', label: '客户' },
-  { path: '/settings', icon: '设', label: '设置' },
-  { path: '/audit', icon: '审', label: '审计' }
-]
-
-const platformItems = [
-  { path: '/platform/tenants', icon: '租', label: '租户' }
-]
-
-const items = computed(() => auth.user?.role === 'PLATFORM_ADMIN' ? platformItems : adminItems)
+const dockPaths = ['/dashboard', '/products', '/orders', '/operations', '/staff-verify', '/members', '/settings', '/audit']
+const items = computed(() => {
+  if (auth.user?.role === 'PLATFORM_ADMIN') return PLATFORM_NAVIGATION
+  return visibleNavigation(auth.user)
+    .filter(item => dockPaths.includes(item.path) && canAccessNavigation(auth.user, item))
+    .slice(0, 6)
+})
 
 function fullscreen() {
   if (document.fullscreenElement) {

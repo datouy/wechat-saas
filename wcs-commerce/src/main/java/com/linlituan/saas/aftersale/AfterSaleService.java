@@ -96,8 +96,18 @@ public class AfterSaleService {
                 .map(AfterSaleDtos.View::from).toList();
     }
 
-    @Transactional
     public AfterSaleDtos.View handle(Long tenantId, Long id, AfterSaleDtos.HandleRequest request) {
+        Long orderId = prepareHandle(tenantId, id, request);
+        if (orderId != null) {
+            AfterSale item = afterSales.findByIdAndTenantId(id, tenantId).orElseThrow();
+            orderService.refund(tenantId, orderId, item.getDesiredAmountCent(), item.getReason(),
+                    "aftersale-" + item.getId());
+        }
+        return view(tenantId, id);
+    }
+
+    @Transactional
+    public Long prepareHandle(Long tenantId, Long id, AfterSaleDtos.HandleRequest request) {
         if (request == null) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "处理结果不能为空");
         AfterSale item = afterSales.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "售后记录不存在"));
@@ -110,8 +120,6 @@ public class AfterSaleService {
             } else if ("COMPLAINT".equals(item.getType())) {
                 item.setStatus("APPROVED");
             } else {
-                orderService.refund(tenantId, item.getOrderId(), item.getDesiredAmountCent(), item.getReason(),
-                        "aftersale-" + item.getId());
                 item.setStatus("APPROVED");
             }
         } else {
@@ -123,7 +131,7 @@ public class AfterSaleService {
         afterSales.save(item);
         audit.record("after-sale.handle", "after-sale", String.valueOf(id),
                 Map.of("status", item.getStatus()));
-        return AfterSaleDtos.View.from(item);
+        return "REFUND".equals(item.getType()) && request.approved() ? item.getOrderId() : null;
     }
 
     @Transactional
@@ -141,8 +149,18 @@ public class AfterSaleService {
         return AfterSaleDtos.View.from(afterSales.save(item));
     }
 
-    @Transactional
     public AfterSaleDtos.View receiveReturn(Long tenantId, Long id, String note) {
+        Long orderId = prepareReceiveReturn(tenantId, id, note);
+        if (orderId != null) {
+            AfterSale item = afterSales.findByIdAndTenantId(id, tenantId).orElseThrow();
+            orderService.refund(tenantId, orderId, item.getDesiredAmountCent(), item.getReason(),
+                    "aftersale-return-" + item.getId());
+        }
+        return view(tenantId, id);
+    }
+
+    @Transactional
+    public Long prepareReceiveReturn(Long tenantId, Long id, String note) {
         AfterSale item = afterSales.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "售后记录不存在"));
         if (!"RETURNING".equals(item.getStatus())) {
@@ -154,11 +172,14 @@ public class AfterSaleService {
         if ("EXCHANGE".equals(item.getType())) {
             item.setStatus("WAIT_EXCHANGE");
         } else {
-            orderService.refund(tenantId, item.getOrderId(), item.getDesiredAmountCent(), item.getReason(),
-                    "aftersale-return-" + item.getId());
             item.setStatus("RECEIVED");
         }
-        return AfterSaleDtos.View.from(afterSales.save(item));
+        afterSales.save(item);
+        return "RETURN_REFUND".equals(item.getType()) ? item.getOrderId() : null;
+    }
+
+    private AfterSaleDtos.View view(Long tenantId, Long id) {
+        return AfterSaleDtos.View.from(afterSales.findByIdAndTenantId(id, tenantId).orElseThrow());
     }
 
     @Transactional

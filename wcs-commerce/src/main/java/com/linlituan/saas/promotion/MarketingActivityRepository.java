@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface MarketingActivityRepository extends JpaRepository<MarketingActivity, Long> {
+    java.util.List<MarketingActivity> findTop100ByActivityTypeAndEnabledTrue(String activityType);
     List<MarketingActivity> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<MarketingActivity> findByTenantIdAndEnabledTrueAndStartAtBeforeAndEndAtAfterOrderByEndAtAsc(
             Long tenantId, Instant start, Instant end);

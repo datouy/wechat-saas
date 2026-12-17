@@ -1,5 +1,9 @@
 package com.linlituan.saas.inventory;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -14,7 +18,8 @@ import java.time.Instant;
 @Getter
 @Setter
 @NoArgsConstructor
-public class Warehouse {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class Warehouse implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

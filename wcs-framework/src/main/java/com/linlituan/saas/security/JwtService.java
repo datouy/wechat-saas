@@ -11,11 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.UUID;
 
 @Service
 public class JwtService {
     private final SecretKey key;
-    private final long expirationHours;
+    private final long accessExpirationMinutes;
 
     public JwtService(Environment environment) {
         String secret = environment.getProperty("app.jwt.secret", "");
@@ -23,38 +24,50 @@ public class JwtService {
             throw new IllegalStateException("JWT secret must be at least 32 bytes");
         }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-        this.expirationHours = environment.getProperty("app.jwt.expiration-hours", Long.class, 12L);
+        this.accessExpirationMinutes = environment.getProperty("app.jwt.access-minutes", Long.class, 15L);
     }
 
-    public String issue(Long userId, Long tenantId, String username, String role) {
+    public String issue(Long userId, Long tenantId, String username, String role, long tokenVersion) {
         Instant now = Instant.now();
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .claim("tenantId", tenantId)
                 .claim("username", username)
                 .claim("role", role)
+                .claim("ver", tokenVersion)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(expirationHours, ChronoUnit.HOURS)))
+                .expiration(Date.from(now.plus(accessExpirationMinutes, ChronoUnit.MINUTES)))
                 .signWith(key)
                 .compact();
+    }
+
+    public String issue(Long userId, Long tenantId, String username, String role) {
+        return issue(userId, tenantId, username, role, 0L);
     }
 
     public String issueMember(Long memberId, Long tenantId, String openid, String nickname) {
         Instant now = Instant.now();
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(memberId))
                 .claim("tenantId", tenantId)
                 .claim("username", openid)
                 .claim("role", "MEMBER")
                 .claim("nickname", nickname)
+                .claim("ver", 0L)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(expirationHours, ChronoUnit.HOURS)))
+                .expiration(Date.from(now.plus(accessExpirationMinutes, ChronoUnit.MINUTES)))
                 .signWith(key)
                 .compact();
     }
 
     public Claims parse(String token) {
         return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+    }
+
+    public long accessExpirationSeconds() {
+        return accessExpirationMinutes * 60L;
     }
 }
 

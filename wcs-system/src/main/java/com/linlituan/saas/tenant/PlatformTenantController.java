@@ -2,12 +2,15 @@ package com.linlituan.saas.tenant;
 
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.common.ApiResponse;
+import com.linlituan.saas.common.PageResponse;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/platform/tenants")
@@ -22,8 +25,25 @@ public class PlatformTenantController {
     }
 
     @GetMapping
-    public ApiResponse<List<TenantProvisioningService.TenantAdminView>> list() {
-        return ApiResponse.ok(tenants.findAll().stream().map(TenantProvisioningService.TenantAdminView::from).toList());
+    public ApiResponse<PageResponse<TenantProvisioningService.TenantAdminView>> list(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        String normalizedStatus = status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)
+                ? null : status.trim().toUpperCase(Locale.ROOT);
+        String normalizedKeyword = keyword == null || keyword.isBlank() ? null : keyword.trim();
+        Page<Tenant> result = tenants.search(normalizedKeyword, normalizedStatus,
+                PageRequest.of(Math.max(0, page - 1), Math.min(100, Math.max(1, size))));
+        return ApiResponse.ok(PageResponse.of(result.getContent().stream()
+                        .map(TenantProvisioningService.TenantAdminView::from).toList(),
+                result.getTotalElements(), result.getTotalPages(), result.getNumber(), result.getSize()));
+    }
+
+    @GetMapping("/stats")
+    public ApiResponse<TenantStats> stats() {
+        return ApiResponse.ok(new TenantStats(tenants.count(), tenants.countByStatus("ACTIVE"),
+                tenants.countByStatus("SUSPENDED"), tenants.countByStatus("CLOSED")));
     }
 
     @PostMapping
@@ -49,4 +69,6 @@ public class PlatformTenantController {
             @PathVariable Long id, @RequestBody TenantProvisioningService.PlanRequest request) {
         return ApiResponse.ok(TenantProvisioningService.TenantAdminView.from(service.updatePlan(id, request)));
     }
+
+    public record TenantStats(long total, long active, long suspended, long closed) { }
 }

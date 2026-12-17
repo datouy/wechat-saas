@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -18,9 +19,11 @@ import java.util.List;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
+    private final ObjectProvider<AccessTokenStateChecker> stateChecker;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    public JwtAuthenticationFilter(JwtService jwtService, ObjectProvider<AccessTokenStateChecker> stateChecker) {
         this.jwtService = jwtService;
+        this.stateChecker = stateChecker;
     }
 
     @Override
@@ -32,9 +35,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Claims claims = jwtService.parse(header.substring(7));
                 Object tenantClaim = claims.get("tenantId");
                 String role = claims.get("role", String.class);
+                Long userId = Long.valueOf(claims.getSubject());
+                Long tenantId = ((Number) tenantClaim).longValue();
+                long version = claims.get("ver", Number.class) == null ? 0L : claims.get("ver", Number.class).longValue();
+                if (!"MEMBER".equals(role)) {
+                    AccessTokenStateChecker checker = stateChecker.getIfAvailable();
+                    if (checker == null || !checker.isCurrent(userId, tenantId, version)) {
+                        throw new IllegalStateException("access token version is no longer valid");
+                    }
+                }
                 TenantContext.set(new TenantContext.Context(
-                        Long.valueOf(claims.getSubject()),
-                        ((Number) tenantClaim).longValue(),
+                        userId,
+                        tenantId,
                         claims.get("username", String.class),
                         role
                 ));

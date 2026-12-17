@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import type { ContentPostRow, StoreBannerRow, StorePageRow } from '../types'
 import AssetUploader from '../components/AssetUploader.vue'
+import { label } from '../utils/labels'
 
 interface VisualBlock {
   type: string
@@ -163,7 +164,7 @@ onMounted(loadAll)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">STOREFRONT</p><h2>店铺装修与内容</h2><p>首页 Banner、专题页和种草内容可在小程序中即时呈现。</p></div>
+      <div><p class="eyebrow">店铺装修</p><h2>店铺装修与内容</h2><p>首页 Banner、专题页和种草内容可在小程序中即时呈现。</p></div>
       <el-button :loading="loading" @click="loadAll">刷新</el-button>
     </section>
 
@@ -185,7 +186,7 @@ onMounted(loadAll)
           <el-table :data="pages" class="glass-table" empty-text="暂无专题页">
             <el-table-column prop="title" label="页面" min-width="160" />
             <el-table-column prop="slug" label="标识" min-width="150" />
-            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column label="状态" width="110"><template #default="{ row }">{{ label('contentStatus', row.status) }}</template></el-table-column>
             <el-table-column label="发布时间" width="170"><template #default="{ row }">{{ row.publishedAt ? new Date(row.publishedAt).toLocaleString('zh-CN', { hour12: false }) : '-' }}</template></el-table-column>
             <el-table-column label="操作" width="80"><template #default="{ row }"><button class="text-link" type="button" @click="openPage(row)">编辑</button></template></el-table-column>
           </el-table>
@@ -197,7 +198,7 @@ onMounted(loadAll)
             <article v-for="post in posts" :key="post.id" class="post-card">
               <img v-if="post.coverUrl" :src="post.coverUrl" alt="" />
               <div v-else class="post-cover">{{ post.title.slice(0, 1) }}</div>
-              <span class="status-pill">{{ post.status }}</span><h3>{{ post.title }}</h3><p>{{ post.summary || '暂无摘要' }}</p><button class="text-link" type="button" @click="openPost(post)">编辑内容</button>
+              <span class="status-pill">{{ label('contentStatus', post.status) }}</span><h3>{{ post.title }}</h3><p>{{ post.summary || '暂无摘要' }}</p><button class="text-link" type="button" @click="openPost(post)">编辑内容</button>
             </article>
           </div>
         </el-tab-pane>
@@ -224,7 +225,7 @@ onMounted(loadAll)
           </div>
           <p v-if="!builderBlocks.length" class="builder-empty">从上方添加第一个区块，右侧会实时预览。</p>
         </div>
-        <div class="phone-preview"><div class="phone-screen"><div class="preview-eyebrow">{{ pageForm.slug || 'TOPIC' }}</div><h3>{{ pageForm.title || '专题页预览' }}</h3><div v-for="(block, index) in builderBlocks" :key="index" class="preview-block"><img v-if="block.imageUrl" :src="block.imageUrl" alt="" /><span>{{ blockTypeLabel(block.type) }}</span><strong>{{ block.title }}</strong><p>{{ block.text }}</p></div><p v-if="!builderBlocks.length" class="muted-copy">暂无区块</p></div></div>
+        <div class="phone-preview"><div class="phone-screen"><div class="preview-eyebrow">{{ pageForm.slug || '专题页' }}</div><h3>{{ pageForm.title || '专题页预览' }}</h3><div v-for="(block, index) in builderBlocks" :key="index" class="preview-block"><img v-if="block.imageUrl" :src="block.imageUrl" alt="" /><span>{{ blockTypeLabel(block.type) }}</span><strong>{{ block.title }}</strong><p>{{ block.text }}</p></div><p v-if="!builderBlocks.length" class="muted-copy">暂无区块</p></div></div>
       </div>
       <template #footer><button class="button" type="button" @click="pageDialog = false">取消</button><button class="button primary" type="button" @click="savePage">保存页面</button></template>
     </el-dialog>

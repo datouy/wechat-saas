@@ -30,10 +30,14 @@ public class UserAdminService {
     private final TenantRepository tenants;
     private final PermissionService permissions;
     private final ObjectMapper objectMapper;
+    private final com.linlituan.saas.security.AccessStateCache accessCache;
+    private final RefreshTokenService refreshTokens;
 
     public UserAdminService(UserAccountRepository users, PasswordEncoder passwordEncoder, AuditService audit,
                             StoreRepository stores, TenantRepository tenants,
-                            PermissionService permissions, ObjectMapper objectMapper) {
+                            PermissionService permissions, ObjectMapper objectMapper,
+                            com.linlituan.saas.security.AccessStateCache accessCache,
+                            RefreshTokenService refreshTokens) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.audit = audit;
@@ -41,6 +45,8 @@ public class UserAdminService {
         this.tenants = tenants;
         this.permissions = permissions;
         this.objectMapper = objectMapper;
+        this.accessCache = accessCache;
+        this.refreshTokens = refreshTokens;
     }
 
     public List<UserAdminDtos.View> list(Long tenantId) {
@@ -65,8 +71,11 @@ public class UserAdminService {
         if (users.findByTenantIdAndUsername(tenantId, username).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "USERNAME_EXISTS", "用户名已存在");
         }
-        int maxStaff = tenants.findById(tenantId).map(tenant -> tenant.getMaxStaff()).orElse(20);
-        if (users.findByTenantIdOrderByCreatedAtAsc(tenantId).size() >= maxStaff) {
+        // Serialize quota decisions on the tenant row. Counting alone allows two concurrent
+        // requests to observe the same remaining slot and both insert successfully.
+        var tenant = tenants.findByIdForUpdate(tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND", "租户不存在"));
+        if (users.countByTenantIdAndRoleIn(tenantId, TENANT_ROLES) >= tenant.getMaxStaff()) {
             throw new ApiException(HttpStatus.CONFLICT, "TENANT_QUOTA", "员工数量已达到当前套餐上限");
         }
         UserAccount user = new UserAccount();
@@ -92,6 +101,7 @@ public class UserAdminService {
         String nextRole = request.role() == null ? target.getRole() : normalizeRole(request.role());
         String nextStatus = request.status() == null ? target.getStatus() : normalizeStatus(request.status());
         Long nextStoreId = request.storeId() == null ? target.getStoreId() : validateStore(tenantId, request.storeId());
+        boolean accessChanged = !nextRole.equals(target.getRole()) || !nextStatus.equals(target.getStatus());
         if (nextDisplayName.isBlank() || nextDisplayName.length() > 80) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "DISPLAY_NAME", "显示名称需为 1-80 个字符");
         }
@@ -109,7 +119,9 @@ public class UserAdminService {
         target.setStatus(nextStatus);
         target.setStoreId(nextStoreId);
         if (request.permissions() != null) target.setPermissionsJson(writePermissions(request.permissions()));
+        if (accessChanged) invalidateSessions(target);
         users.save(target);
+        accessCache.evictUser(tenantId, id);
         audit.record("user.update", "user", String.valueOf(id),
                 Map.of("role", nextRole, "status", nextStatus));
         return view(target);
@@ -120,6 +132,7 @@ public class UserAdminService {
         UserAccount target = requireTenantUser(tenantId, id);
         validatePassword(request.password());
         target.setPasswordHash(passwordEncoder.encode(request.password()));
+        invalidateSessions(target);
         users.save(target);
         audit.record("user.password.reset", "user", String.valueOf(id), Map.of("username", target.getUsername()));
     }
@@ -128,6 +141,13 @@ public class UserAdminService {
         return users.findByIdAndTenantId(id, tenantId)
                 .filter(user -> TENANT_ROLES.contains(user.getRole()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "账号不存在"));
+    }
+
+    private void invalidateSessions(UserAccount user) {
+        long current = user.getTokenVersion() == null ? 0L : user.getTokenVersion();
+        user.setTokenVersion(current + 1);
+        refreshTokens.revokeAll("ADMIN", user.getId());
+        accessCache.evictUser(user.getTenantId(), user.getId());
     }
 
     private String normalizeRole(String value) {

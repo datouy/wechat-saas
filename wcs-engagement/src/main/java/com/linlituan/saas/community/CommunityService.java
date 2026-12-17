@@ -96,7 +96,7 @@ public class CommunityService {
         Map<Long, String> memberNames = rows.isEmpty() ? Map.of()
                 : members.findByIdInAndTenantId(rows.stream().map(Leader::getMemberId).collect(Collectors.toSet()), tenantId)
                 .stream().collect(Collectors.toMap(com.linlituan.saas.member.Member::getId,
-                        com.linlituan.saas.member.Member::getNickname));
+                        member -> member.getNickname() == null ? "未知会员" : member.getNickname()));
         return rows.stream().map(item -> {
             PickupPoint point = pointMap.get(item.getPickupPointId());
             String memberName = memberNames.getOrDefault(item.getMemberId(), "未知会员");

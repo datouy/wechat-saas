@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import { useAuthStore } from '../store/auth'
+import { label } from '../utils/labels'
 import type {
   CouponTemplateRow, MarketingCampaignRow, MemberLevelRow, MemberRow, MemberTagRow, PointsProductRow
 } from '../types'
@@ -208,7 +209,7 @@ async function sendCampaign(row: MarketingCampaignRow) {
   try {
     await api.sendMarketingCampaign(row.id)
     campaigns.value = await api.marketingCampaigns()
-    ElMessage.success('已按目标人群发送消息与优惠券')
+    ElMessage.success('已进入发送队列，正在分批处理')
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '发送失败')
   }
@@ -220,7 +221,7 @@ onMounted(loadAll)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">MEMBERSHIP</p><h2>会员与精准营销</h2><p>等级权益、会员标签、积分商城和分群触达形成持续复购链路。</p></div>
+      <div><p class="eyebrow">会员营销</p><h2>会员与精准营销</h2><p>等级权益、会员标签、积分商城和分群触达形成持续复购链路。</p></div>
       <el-button :loading="loading" @click="loadAll">刷新数据</el-button>
     </section>
 
@@ -257,7 +258,7 @@ onMounted(loadAll)
             <el-table-column prop="name" label="活动" min-width="160" />
             <el-table-column label="人群" width="130"><template #default="{ row }">{{ audienceLabel(row.audienceType) }}</template></el-table-column>
             <el-table-column prop="messageTitle" label="消息标题" min-width="170" />
-            <el-table-column label="状态" width="100"><template #default="{ row }">{{ row.status === 'SENT' ? '已发送' : '草稿' }}</template></el-table-column>
+            <el-table-column label="状态" width="100"><template #default="{ row }">{{ label('campaignStatus', row.status) }}</template></el-table-column>
             <el-table-column prop="recipientCount" label="触达人数" width="100" />
             <el-table-column label="操作" width="100"><template #default="{ row }"><button v-if="row.status !== 'SENT'" class="text-link" type="button" @click="sendCampaign(row)">立即发送</button><span v-else class="muted-copy">已完成</span></template></el-table-column>
           </el-table>

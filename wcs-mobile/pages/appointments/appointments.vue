@@ -2,6 +2,7 @@
 import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { api } from '../../api/client'
+import { label } from '../../utils/labels'
 
 const services = ref([])
 const appointments = ref([])
@@ -14,6 +15,7 @@ const loading = ref(true)
 const slotLoading = ref(false)
 const submitting = ref(false)
 const error = ref('')
+const cancellingId = ref(null)
 
 const selectedService = computed(() => services.value.find(item => item.id === selectedServiceId.value) || null)
 
@@ -32,10 +34,6 @@ function money(cents) {
 
 function time(value) {
   return value ? String(value).replace('T', ' ').slice(0, 16) : ''
-}
-
-function statusLabel(status) {
-  return ({ BOOKED: '已预约', CANCELLED: '已取消', COMPLETED: '已完成' })[status] || status
 }
 
 async function load() {
@@ -118,7 +116,22 @@ async function submit() {
   }
 }
 
+function confirmCancel() {
+  return new Promise(resolve => {
+    uni.showModal({
+      title: '取消预约',
+      content: '确定取消这次服务预约吗？',
+      confirmText: '取消预约',
+      confirmColor: '#9f3f32',
+      success(result) { resolve(result.confirm) },
+      fail() { resolve(false) }
+    })
+  })
+}
+
 async function cancel(item) {
+  if (cancellingId.value || !(await confirmCancel())) return
+  cancellingId.value = item.id
   try {
     await api.cancelAppointment(item.id)
     uni.showToast({ title: '预约已取消', icon: 'success' })
@@ -126,6 +139,8 @@ async function cancel(item) {
     if (selectedServiceId.value) await loadSlots()
   } catch (err) {
     uni.showToast({ title: err && err.message ? err.message : '取消失败', icon: 'none' })
+  } finally {
+    cancellingId.value = null
   }
 }
 
@@ -135,7 +150,7 @@ onShow(load)
 <template>
   <view class="page-pad appointment-page">
     <view class="page-head">
-      <text class="eyebrow">SERVICE APPOINTMENT</text>
+      <text class="eyebrow">预约服务</text>
       <view class="page-title">预约服务</view>
       <view class="page-copy">选择服务、日期与空闲时段，到店后出示预约记录即可。</view>
     </view>
@@ -172,7 +187,7 @@ onShow(load)
       <view v-if="selectedService" class="booking glass">
         <view class="booking-head">
           <view>
-            <text class="eyebrow">BOOK A SLOT</text>
+            <text class="eyebrow">选择时段</text>
             <view class="booking-title">{{ selectedService.name }}</view>
           </view>
           <text class="muted">{{ money(selectedService.priceCent) }}</text>
@@ -205,19 +220,20 @@ onShow(load)
       </view>
 
       <view class="section-head">
-        <view><text class="eyebrow">MY APPOINTMENTS</text><view class="section-title">我的预约</view></view>
+        <view><text class="eyebrow">我的预约</text><view class="section-title">预约记录</view></view>
         <text class="muted">{{ appointments.length }} 条</text>
       </view>
       <view v-if="appointments.length" class="appointment-list">
         <view v-for="item in appointments" :key="item.id" class="appointment-card glass">
           <view class="appointment-top">
             <view><view class="appointment-name">{{ item.serviceName }}</view><view class="appointment-time">{{ item.appointmentDate }} · {{ item.slot }}</view></view>
-            <text class="pill" :class="item.status.toLowerCase()">{{ statusLabel(item.status) }}</text>
+            <text class="pill" :class="item.status.toLowerCase()">{{ label('appointmentStatus', item.status, '已预约') }}</text>
           </view>
           <view v-if="item.note" class="appointment-note">{{ item.note }}</view>
           <view class="appointment-foot">
             <text>创建于 {{ time(item.createdAt) }}</text>
-            <text v-if="item.status === 'BOOKED'" class="cancel-link" @click="cancel(item)">取消预约</text>
+            <text v-if="item.status === 'BOOKED' && cancellingId !== item.id" class="cancel-link" @click="cancel(item)">取消预约</text>
+            <text v-else-if="cancellingId === item.id" class="cancel-link">正在取消…</text>
           </view>
         </view>
       </view>

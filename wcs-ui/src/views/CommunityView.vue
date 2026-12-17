@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
+import { label } from '../utils/labels'
 
 type Row = Record<string, any>
 
@@ -159,12 +160,12 @@ onMounted(load)
         <input v-model="batchForm.note" placeholder="备注" />
         <button class="button primary" @click="createBatch">新增批次</button>
       </div>
-      <div class="mini-list"><div v-for="item in batches" :key="item.id"><strong>{{ item.batchDate }} · {{ item.pickupPointName }}</strong><span>{{ item.status }} · 截单 {{ item.cutoffAt }}</span></div></div>
+      <div class="mini-list"><div v-for="item in batches" :key="item.id"><strong>{{ item.batchDate }} · {{ item.pickupPointName }}</strong><span>{{ label('deliveryBatchStatus', item.status) }} · 截单 {{ item.cutoffAt }}</span></div></div>
     </section>
 
     <section v-else-if="active === 'commission'" class="panel">
       <h2>团长佣金</h2>
-      <div class="mini-list"><div v-for="item in commissions" :key="item.id"><strong>{{ item.orderNo }} · {{ money(item.amountCent) }}</strong><span>{{ item.status }}</span><button v-if="item.status === 'PENDING'" class="text-link" @click="settle(item.id)">结算</button></div></div>
+      <div class="mini-list"><div v-for="item in commissions" :key="item.id"><strong>{{ item.orderNo }} · {{ money(item.amountCent) }}</strong><span>{{ label('commissionStatus', item.status) }}</span><button v-if="item.status === 'PENDING'" class="text-link" @click="settle(item.id)">结算</button></div></div>
     </section>
 
     <section v-else class="panel">
@@ -172,7 +173,7 @@ onMounted(load)
       <div class="mini-list">
         <div v-for="item in afterSales" :key="item.id">
           <strong>订单 #{{ item.orderId }} · {{ money(item.desiredAmountCent) }}</strong>
-          <span>{{ item.type }} · {{ item.reason }} · {{ item.status }}</span>
+          <span>{{ label('afterSaleType', item.type) }} · {{ item.reason }} · {{ label('afterSaleStatus', item.status) }}</span>
           <div v-if="item.status === 'PENDING'" class="row-actions"><button class="button primary" @click="handleAfterSale(item, true)">通过</button><button class="button" @click="handleAfterSale(item, false)">驳回</button></div>
         </div>
       </div>

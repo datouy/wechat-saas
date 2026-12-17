@@ -17,6 +17,15 @@ public class PaymentLedgerListener implements OrderLifecycleListener {
 
     @Override
     public void onPaid(Order order) {
+        recordPayment(order);
+    }
+
+    @Override
+    public void onLatePaid(Order order) {
+        recordPayment(order);
+    }
+
+    private void recordPayment(Order order) {
         String no = "PAY-" + order.getOrderNo();
         if (transactions.findByTenantIdAndTransactionNo(order.getTenantId(), no).isPresent()) return;
         record(order, no, "IN", order.getPayAmountCent(), "SUCCESS");

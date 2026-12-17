@@ -1,3 +1,6 @@
+server:
+  forward-headers-strategy: native
+
 springdoc:
   api-docs:
     enabled: false
@@ -23,6 +26,8 @@ app:
     enabled: false
   jwt:
     secret: ${APP_JWT_SECRET}
+    access-minutes: ${APP_JWT_ACCESS_MINUTES:15}
+    refresh-days: ${APP_JWT_REFRESH_DAYS:30}
   security:
     secret-encryption-key: ${APP_SECURITY_SECRET_ENCRYPTION_KEY}
   redis:

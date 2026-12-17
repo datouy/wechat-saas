@@ -1,36 +1,52 @@
 <script setup>
 import { onLoad } from '@dcloudio/uni-app'
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { api } from '../../api/client'
 
 const orders = ref([])
 const items = ref([])
 const selectedOrderId = ref('')
 const loading = ref(true)
+const error = ref('')
 const form = reactive({ orderItemId: '', rating: 5, content: '' })
+const selectedOrderNo = computed(() => orders.value.find(order => String(order.id) === String(selectedOrderId.value))?.orderNo || '请选择订单')
 
 function starText(value) {
   return '★★★★★'.slice(0, value) + '☆☆☆☆☆'.slice(0, 5 - value)
 }
 
 async function loadOrders(preferredId) {
-  const rows = await api.orders()
-  orders.value = (rows || []).filter(order => order.status === 'COMPLETED')
-  const preferred = orders.value.find(order => String(order.id) === String(preferredId))
-  if (preferred) await chooseOrder(String(preferred.id))
-  else if (orders.value[0]) await chooseOrder(String(orders.value[0].id))
-  loading.value = false
+  loading.value = true
+  error.value = ''
+  try {
+    const rows = await api.orders()
+    orders.value = (rows || []).filter(order => order.status === 'COMPLETED')
+    const preferred = orders.value.find(order => String(order.id) === String(preferredId))
+    if (preferred) await chooseOrder(String(preferred.id))
+    else if (orders.value[0]) await chooseOrder(String(orders.value[0].id))
+    else { selectedOrderId.value = ''; items.value = []; form.orderItemId = '' }
+  } catch (err) {
+    error.value = err.message || '订单加载失败'
+  } finally {
+    loading.value = false
+  }
 }
 
 async function chooseOrder(orderId) {
-  selectedOrderId.value = orderId
   const detail = await api.order(orderId)
+  selectedOrderId.value = orderId
   items.value = detail.items || []
   form.orderItemId = items.value[0] ? String(items.value[0].id || '') : ''
 }
 
 async function selectOrder(event) {
-  await chooseOrder(String(orders.value[Number(event.detail.value)].id))
+  const order = orders.value[Number(event.detail.value)]
+  if (!order) return
+  try {
+    await chooseOrder(String(order.id))
+  } catch (err) {
+    uni.showToast({ title: err.message || '订单明细加载失败', icon: 'none' })
+  }
 }
 
 async function selectItem(event) {
@@ -54,18 +70,19 @@ async function submit() {
   }
 }
 
-onLoad(options => loadOrders(options.orderId))
+onLoad(options => loadOrders(options?.orderId))
 </script>
 
 <template>
   <view class="page-pad">
-    <view class="eyebrow">YOUR VOICE MATTERS</view>
+    <view class="eyebrow">真实评价</view>
     <view class="page-title">商品评价</view>
     <view class="glass form">
       <view v-if="loading" class="muted">加载已完成订单…</view>
+      <view v-else-if="error" class="error-line">{{ error }}</view>
       <view v-else-if="!orders.length" class="empty">还没有已完成订单，收货后即可评价。</view>
       <template v-else>
-        <picker :range="orders.map(order => order.orderNo)" @change="selectOrder"><view class="field">订单：{{ selectedOrderId }}</view></picker>
+        <picker :range="orders.map(order => order.orderNo)" @change="selectOrder"><view class="field">订单：{{ selectedOrderNo }}</view></picker>
         <picker :range="items.map(item => item.productName + ' · ' + (item.skuName || '默认规格'))" @change="selectItem"><view class="field">商品：{{ items.find(item => String(item.id) === form.orderItemId)?.productName || '请选择' }}</view></picker>
         <view class="rating-row"><text>评分</text><view class="stars"><text v-for="star in 5" :key="star" @click="form.rating = star">{{ star <= form.rating ? '★' : '☆' }}</text></view></view>
         <textarea v-model="form.content" class="textarea" maxlength="1000" placeholder="商品品质、配送和自提体验如何？" />
@@ -86,4 +103,5 @@ onLoad(options => loadOrders(options.orderId))
 .primary-button { min-height: 82rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 24rpx; }
 .note { margin-top: 22rpx; padding: 22rpx; color: #7d685e; font-size: 21rpx; line-height: 1.7; }
 .empty, .muted { padding: 28rpx; color: #7d685e; text-align: center; font-size: 22rpx; }
+.error-line { padding: 24rpx; border-radius: 20rpx; background: rgba(163,59,47,.12); color: #9f3f32; text-align: center; font-size: 22rpx; }
 </style>

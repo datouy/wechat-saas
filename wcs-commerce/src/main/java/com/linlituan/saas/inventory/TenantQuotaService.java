@@ -32,27 +32,28 @@ public class TenantQuotaService {
     }
 
     public void assertMember(Long tenantId) {
-        Tenant tenant = tenant(tenantId);
+        Tenant tenant = tenantForUpdate(tenantId);
         if (members.countByTenantId(tenantId) >= tenant.getMaxMembers()) limit("会员");
     }
 
     public void assertProduct(Long tenantId) {
-        Tenant tenant = tenant(tenantId);
+        Tenant tenant = tenantForUpdate(tenantId);
         if (products.countByTenantId(tenantId) >= tenant.getMaxProducts()) limit("商品");
     }
 
     public void assertStaff(Long tenantId) {
-        Tenant tenant = tenant(tenantId);
-        if (users.findByTenantIdOrderByCreatedAtAsc(tenantId).size() >= tenant.getMaxStaff()) limit("员工");
+        Tenant tenant = tenantForUpdate(tenantId);
+        if (users.countByTenantIdAndRoleIn(tenantId, java.util.Set.of("OWNER", "MANAGER", "FULFILLMENT"))
+                >= tenant.getMaxStaff()) limit("员工");
     }
 
     public void assertStore(Long tenantId) {
-        Tenant tenant = tenant(tenantId);
+        Tenant tenant = tenantForUpdate(tenantId);
         if (stores.countByTenantId(tenantId) >= tenant.getMaxStores()) limit("门店");
     }
 
     public void assertStorage(Long tenantId, long additionalBytes) {
-        Tenant tenant = tenant(tenantId);
+        Tenant tenant = tenantForUpdate(tenantId);
         long max = tenant.getMaxStorageMb() * 1024L * 1024L;
         if (assets.sumSizeBytesByTenantId(tenantId) + additionalBytes > max) {
             throw new ApiException(HttpStatus.CONFLICT, "TENANT_STORAGE_QUOTA", "租户素材空间已用完");
@@ -63,13 +64,24 @@ public class TenantQuotaService {
         Tenant tenant = tenant(tenantId);
         return new UsageView(tenant.getPlanCode(), tenant.getMaxMembers(), members.countByTenantId(tenantId),
                 tenant.getMaxProducts(), products.countByTenantId(tenantId),
-                tenant.getMaxStaff(), users.findByTenantIdOrderByCreatedAtAsc(tenantId).size(),
+                tenant.getMaxStaff(), Math.toIntExact(users.countByTenantIdAndRoleIn(tenantId,
+                        java.util.Set.of("OWNER", "MANAGER", "FULFILLMENT"))),
                 tenant.getMaxStores(), stores.countByTenantId(tenantId),
                 tenant.getMaxStorageMb(), assets.sumSizeBytesByTenantId(tenantId) / 1024 / 1024);
     }
 
     private Tenant tenant(Long tenantId) {
         return tenants.findById(tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND", "租户不存在"));
+    }
+
+    /**
+     * Quota checks and the corresponding insert must stay inside one transaction. Locking the
+     * tenant row serializes all quota-consuming writes for that tenant and also protects plan
+     * updates from racing with a check.
+     */
+    private Tenant tenantForUpdate(Long tenantId) {
+        return tenants.findByIdForUpdate(tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND", "租户不存在"));
     }
 

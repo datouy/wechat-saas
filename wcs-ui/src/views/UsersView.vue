@@ -111,7 +111,7 @@ onMounted(load)
 <template>
   <div class="view-stack users-page">
     <section class="view-head glass-card users-head">
-      <div><p class="eyebrow">TEAM ACCESS</p><h2>员工账号</h2><p>为运营和履约人员分配独立账号，避免共用负责人密码。</p></div>
+      <div><p class="eyebrow">团队权限</p><h2>员工账号</h2><p>为运营和履约人员分配独立账号，避免共用负责人密码。</p></div>
       <button type="button" class="button primary" @click="openCreate">新增员工</button>
     </section>
     <p v-if="error" class="form-error">{{ error }}</p>

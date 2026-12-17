@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
-import type { PlatformTenantCreatePayload, PlatformTenantRow, PlatformTenantStatus } from '../types'
+import { label } from '../utils/labels'
+import type {
+  PlatformTenantCreatePayload, PlatformTenantRow, PlatformTenantStats, PlatformTenantStatus,
+  ServicePlan, SubscriptionInvoice, TenantSubscription
+} from '../types'
 
 const rows = ref<PlatformTenantRow[]>([])
+const stats = ref<PlatformTenantStats>({ total: 0, active: 0, suspended: 0, closed: 0 })
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+const servicePlans = ref<ServicePlan[]>([])
 const loading = ref(true)
 const error = ref('')
 const keyword = ref('')
@@ -12,9 +21,14 @@ const statusFilter = ref<'ALL' | PlatformTenantStatus>('ALL')
 const createDialog = ref(false)
 const lifecycleDialog = ref(false)
 const planDialog = ref(false)
+const subscriptionDialog = ref(false)
 const creating = ref(false)
 const savingLifecycle = ref(false)
 const editing = ref<PlatformTenantRow | null>(null)
+const subscription = ref<TenantSubscription | null>(null)
+const invoices = ref<SubscriptionInvoice[]>([])
+const subscriptionLoading = ref(false)
+const renewalForm = reactive({ billingCycles: 1, invoiceTitle: '', taxNo: '', email: '', downloadUrl: '' })
 const planForm = reactive({ planCode: 'STANDARD', maxMembers: 10000, maxProducts: 2000,
   maxStaff: 20, maxStores: 1, maxStorageMb: 2048 })
 
@@ -24,7 +38,8 @@ const createForm = reactive({
   ownerUsername: '',
   ownerPassword: '',
   ownerDisplayName: '',
-  expiresAt: ''
+  expiresAt: '',
+  planCode: 'STANDARD'
 })
 
 const lifecycleForm = reactive<{ status: PlatformTenantStatus; expiresAt: string }>({
@@ -37,22 +52,6 @@ const statusOptions: Array<{ value: PlatformTenantStatus; label: string }> = [
   { value: 'SUSPENDED', label: '已停用' },
   { value: 'CLOSED', label: '已关闭' }
 ]
-
-const stats = computed(() => ({
-  total: rows.value.length,
-  active: rows.value.filter(item => item.status === 'ACTIVE').length,
-  suspended: rows.value.filter(item => item.status === 'SUSPENDED').length,
-  closed: rows.value.filter(item => item.status === 'CLOSED').length
-}))
-
-const filteredRows = computed(() => {
-  const query = keyword.value.trim().toLowerCase()
-  return rows.value.filter(item => {
-    const matchesStatus = statusFilter.value === 'ALL' || item.status === statusFilter.value
-    const matchesKeyword = !query || item.code.toLowerCase().includes(query) || item.name.toLowerCase().includes(query)
-    return matchesStatus && matchesKeyword
-  })
-})
 
 function statusLabel(status: string) {
   return statusOptions.find(item => item.value === status)?.label || status
@@ -85,12 +84,33 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    rows.value = await api.platformTenants()
+    const result = await api.platformTenants({
+      page: page.value,
+      size: pageSize.value,
+      keyword: keyword.value.trim() || undefined,
+      status: statusFilter.value
+    })
+    rows.value = result.content
+    total.value = result.totalElements
   } catch (err) {
     error.value = err instanceof Error ? err.message : '租户列表加载失败'
   } finally {
     loading.value = false
   }
+}
+
+async function loadStats() {
+  try { stats.value = await api.platformTenantStats() } catch { /* table error is shown by load */ }
+}
+
+function search() {
+  page.value = 1
+  void load()
+}
+
+function pageChanged(value: number) {
+  page.value = value
+  void load()
 }
 
 function openCreate() {
@@ -100,7 +120,8 @@ function openCreate() {
     ownerUsername: '',
     ownerPassword: '',
     ownerDisplayName: '',
-    expiresAt: ''
+    expiresAt: '',
+    planCode: servicePlans.value[0]?.code || 'STANDARD'
   })
   createDialog.value = true
 }
@@ -125,7 +146,8 @@ async function createTenant() {
     ownerUsername: createForm.ownerUsername.trim(),
     ownerPassword: createForm.ownerPassword,
     ownerDisplayName: createForm.ownerDisplayName.trim(),
-    expiresAt: toInstant(createForm.expiresAt)
+    expiresAt: toInstant(createForm.expiresAt),
+    planCode: createForm.planCode
   }
 
   creating.value = true
@@ -133,7 +155,8 @@ async function createTenant() {
     const created = await api.createPlatformTenant(payload)
     ElMessage.success(`租户 ${created.name} 已创建`)
     createDialog.value = false
-    await load()
+    page.value = 1
+    await Promise.all([load(), loadStats()])
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '租户创建失败')
   } finally {
@@ -160,7 +183,7 @@ async function saveLifecycle() {
     ElMessage.success(`租户 ${updated.name} 状态已更新`)
     lifecycleDialog.value = false
     editing.value = null
-    await load()
+    await Promise.all([load(), loadStats()])
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '租户状态更新失败')
   } finally {
@@ -178,26 +201,113 @@ function openPlan(row: PlatformTenantRow) {
   planDialog.value = true
 }
 
+function planLabel(code: string) {
+  const plan = servicePlans.value.find(item => item.code === code)
+  return plan ? `${plan.name} · ¥${(plan.priceCent / 100).toFixed(2)}/${plan.billingMonths}月` : code
+}
+
+function money(cent: number) {
+  return `¥${(cent / 100).toFixed(2)}`
+}
+
+function subscriptionLabel(status: string) {
+  return ({ TRIAL: '试用中', ACTIVE: '服务中', GRACE: '宽限期', EXPIRED: '已到期', CANCELLED: '已取消' } as Record<string, string>)[status] || status
+}
+
+async function loadPlans() {
+  try {
+    servicePlans.value = await api.servicePlans()
+    if (!createForm.planCode && servicePlans.value.length) createForm.planCode = servicePlans.value[0].code
+  } catch { /* creation remains available with explicit backend defaults */ }
+}
+
+async function openSubscription(row: PlatformTenantRow) {
+  editing.value = row
+  subscription.value = null
+  invoices.value = []
+  renewalForm.billingCycles = 1
+  renewalForm.invoiceTitle = row.name + ' SaaS 服务费'
+  renewalForm.taxNo = ''
+  renewalForm.email = ''
+  renewalForm.downloadUrl = ''
+  subscriptionDialog.value = true
+  await loadSubscription()
+}
+
+async function loadSubscription() {
+  if (!editing.value) return
+  subscriptionLoading.value = true
+  try {
+    const [current, rows] = await Promise.all([
+      api.tenantSubscription(editing.value.id),
+      api.tenantSubscriptionInvoices(editing.value.id)
+    ])
+    subscription.value = current
+    invoices.value = rows
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '订阅信息加载失败')
+  } finally {
+    subscriptionLoading.value = false
+  }
+}
+
+async function toggleAutoRenew() {
+  if (!editing.value || !subscription.value) return
+  try {
+    subscription.value = await api.setTenantAutoRenew(editing.value.id, !subscription.value.autoRenew)
+    ElMessage.success(subscription.value.autoRenew ? '已启用自动续费' : '已关闭自动续费')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '自动续费设置失败')
+  }
+}
+
+async function issueRenewalInvoice() {
+  if (!editing.value) return
+  try {
+    await api.issueTenantRenewalInvoice(editing.value.id, {
+      billingCycles: renewalForm.billingCycles,
+      invoiceTitle: renewalForm.invoiceTitle || undefined,
+      taxNo: renewalForm.taxNo || undefined,
+      email: renewalForm.email || undefined
+    })
+    ElMessage.success('续费账单已生成')
+    await loadSubscription()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '账单生成失败')
+  }
+}
+
+async function payInvoice(invoice: SubscriptionInvoice) {
+  if (!editing.value) return
+  try {
+    await api.payTenantRenewalInvoice(editing.value.id, invoice.id, renewalForm.downloadUrl || undefined)
+    ElMessage.success('已确认收款并延长服务期')
+    await Promise.all([loadSubscription(), load(), loadStats()])
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '确认收款失败')
+  }
+}
+
 async function savePlan() {
   if (!editing.value) return
   try {
     await api.updatePlatformTenantPlan(editing.value.id, { ...planForm })
     ElMessage.success('租户套餐配额已更新')
     planDialog.value = false
-    await load()
+    await Promise.all([load(), loadStats()])
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '套餐更新失败')
   }
 }
 
-onMounted(load)
+onMounted(() => Promise.all([load(), loadStats(), loadPlans()]))
 </script>
 
 <template>
   <div class="view-stack platform-page">
     <section class="platform-hero glass-card">
       <div class="platform-copy">
-        <p class="eyebrow">SAAS CONTROL PLANE</p>
+        <p class="eyebrow">平台运营控制台</p>
         <h2>租户与生命周期</h2>
         <p>在一个控制台内完成商户开通、负责人初始化、服务启停和到期管理。</p>
       </div>
@@ -214,23 +324,24 @@ onMounted(load)
 
     <section class="view-head glass-card tenant-toolbar">
       <div>
-        <p class="eyebrow">TENANTS</p>
+        <p class="eyebrow">租户列表</p>
         <h2>租户列表</h2>
-        <p>创建新商户后，系统会同步生成一个 OWNER 负责人账号。</p>
+        <p>创建新商户后，系统会同步生成一个商户负责人账号。</p>
       </div>
       <div class="tenant-filters">
-        <input v-model="keyword" class="glass-input" placeholder="搜索名称或租户标识" />
-        <select v-model="statusFilter" class="status-select" aria-label="租户状态筛选">
+        <input v-model="keyword" class="glass-input" placeholder="搜索名称或租户标识" @keyup.enter="search" />
+        <select v-model="statusFilter" class="status-select" aria-label="租户状态筛选" @change="search">
           <option value="ALL">全部状态</option>
           <option v-for="item in statusOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
         </select>
+        <button type="button" class="button" @click="search">搜索</button>
       </div>
     </section>
 
     <p v-if="error" class="form-error">{{ error }}</p>
     <el-skeleton v-if="loading" :rows="5" animated />
     <section v-else class="glass-card table-card" v-tilt>
-      <el-table :data="filteredRows" class="glass-table" empty-text="没有匹配的租户">
+      <el-table :data="rows" class="glass-table" empty-text="没有匹配的租户">
         <el-table-column label="租户" min-width="210">
           <template #default="{ row }">
             <div class="tenant-name-cell">
@@ -246,15 +357,18 @@ onMounted(load)
           <template #default="{ row }"><span class="expiry" :class="expiryTone(row)">{{ time(row.expiresAt) }}</span></template>
         </el-table-column>
         <el-table-column label="套餐" width="150">
-          <template #default="{ row }"><span class="plan-chip">{{ row.planCode }}</span><small class="quota-hint">{{ row.maxMembers }} 会员 · {{ row.maxStores }} 门店</small></template>
+          <template #default="{ row }"><span class="plan-chip">{{ label('servicePlan', row.planCode, '自定义套餐') }}</span><small class="quota-hint">{{ row.maxMembers }} 会员 · {{ row.maxStores }} 门店</small></template>
         </el-table-column>
         <el-table-column label="创建时间" min-width="175">
           <template #default="{ row }">{{ time(row.createdAt) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="220" align="right">
-          <template #default="{ row }"><button type="button" class="text-link" @click="openPlan(row)">套餐配额</button><button type="button" class="text-link" @click="openLifecycle(row)">生命周期</button></template>
+          <template #default="{ row }"><button type="button" class="text-link" @click="openSubscription(row)">订阅账单</button><button type="button" class="text-link" @click="openPlan(row)">套餐配额</button><button type="button" class="text-link" @click="openLifecycle(row)">生命周期</button></template>
         </el-table-column>
       </el-table>
+      <el-pagination class="tenant-pagination" background layout="total, prev, pager, next, sizes"
+        :current-page="page" :page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total"
+        @current-change="pageChanged" @size-change="(value: number) => { pageSize = value; search() }" />
     </section>
 
     <el-dialog v-model="createDialog" title="创建商户租户" width="520px" :close-on-click-modal="false">
@@ -276,6 +390,12 @@ onMounted(load)
         </div>
         <el-form-item label="初始密码">
           <el-input v-model="createForm.ownerPassword" type="password" show-password placeholder="至少 8 位" />
+        </el-form-item>
+        <el-form-item label="开业套餐">
+          <el-select v-model="createForm.planCode" style="width: 100%">
+            <el-option v-for="plan in servicePlans" :key="plan.code" :value="plan.code"
+              :label="planLabel(plan.code)" />
+          </el-select>
         </el-form-item>
         <el-form-item label="服务到期时间">
           <el-date-picker v-model="createForm.expiresAt" type="datetime" value-format="YYYY-MM-DDTHH:mm" placeholder="留空表示长期有效" style="width: 100%" clearable />
@@ -321,6 +441,42 @@ onMounted(load)
       </el-form>
       <template #footer><button class="button" type="button" @click="planDialog = false">取消</button><button class="button primary" type="button" @click="savePlan">保存配额</button></template>
     </el-dialog>
+
+    <el-dialog v-model="subscriptionDialog" title="订阅与账单" width="820px" :close-on-click-modal="false">
+      <el-skeleton v-if="subscriptionLoading" :rows="5" animated />
+      <template v-else-if="subscription">
+        <div class="subscription-summary">
+          <div class="subscription-title">
+            <span class="subscription-badge" :class="subscription.status.toLowerCase()">{{ subscriptionLabel(subscription.status) }}</span>
+            <div><strong>{{ subscription.planName }}</strong><small>{{ label('servicePlan', subscription.planCode, '自定义套餐') }} · 每 {{ subscription.billingMonths }} 个月 {{ money(subscription.priceCent) }}</small></div>
+          </div>
+          <button type="button" class="button" @click="toggleAutoRenew">{{ subscription.autoRenew ? '关闭自动续费' : '启用自动续费' }}</button>
+        </div>
+        <div class="subscription-dates">
+          <div><span>当前周期</span><strong>{{ time(subscription.currentPeriodStart) }} — {{ time(subscription.currentPeriodEnd) }}</strong></div>
+          <div><span>试用结束</span><strong>{{ time(subscription.trialEndsAt) }}</strong></div>
+          <div><span>宽限截止</span><strong>{{ time(subscription.graceEndsAt) }}</strong></div>
+        </div>
+        <div class="form-grid renewal-form">
+          <el-form-item label="续费周期数"><el-input-number v-model="renewalForm.billingCycles" :min="1" :max="24" /></el-form-item>
+          <el-form-item label="发票抬头"><el-input v-model="renewalForm.invoiceTitle" maxlength="160" /></el-form-item>
+          <el-form-item label="税号"><el-input v-model="renewalForm.taxNo" maxlength="64" /></el-form-item>
+          <el-form-item label="接收邮箱"><el-input v-model="renewalForm.email" maxlength="120" /></el-form-item>
+          <el-form-item label="发票文件地址"><el-input v-model="renewalForm.downloadUrl" maxlength="500" placeholder="确认收款时可填写" /></el-form-item>
+        </div>
+        <div class="renewal-actions"><button type="button" class="button primary" @click="issueRenewalInvoice">生成续费账单</button></div>
+        <el-table :data="invoices" class="glass-table subscription-invoices" empty-text="暂无订阅账单">
+          <el-table-column prop="invoiceNo" label="账单号" min-width="210" />
+          <el-table-column label="金额" width="105"><template #default="{ row }">{{ money(row.amountCent) }}</template></el-table-column>
+          <el-table-column label="覆盖周期" min-width="245"><template #default="{ row }">{{ time(row.coverageStart) }} — {{ time(row.coverageEnd) }}</template></el-table-column>
+          <el-table-column label="状态" width="95"><template #default="{ row }">{{ row.status === 'PAID' ? '已收款' : '待收款' }}</template></el-table-column>
+          <el-table-column label="操作" width="95" align="right">
+            <template #default="{ row }"><button v-if="row.status === 'ISSUED'" type="button" class="text-link" @click="payInvoice(row)">确认收款</button><span v-else>—</span></template>
+          </el-table-column>
+        </el-table>
+      </template>
+      <template #footer><button type="button" class="button" @click="subscriptionDialog = false">关闭</button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -353,6 +509,23 @@ onMounted(load)
 .expiry.permanent { color: var(--muted); }
 .plan-chip { display: inline-flex; padding: 5px 9px; border-radius: 999px; background: rgba(196,91,60,.1); color: var(--accent-deep); font-size: 9px; font-weight: 700; }
 .quota-hint { margin-top: 4px; display: block; color: var(--muted); font-size: 9px; }
+.tenant-pagination { margin-top: 16px; justify-content: flex-end; }
+.subscription-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; border: 1px solid var(--stroke-soft); border-radius: 16px; background: rgba(255,255,255,.38); }
+.subscription-title { display: flex; align-items: center; gap: 12px; }
+.subscription-title strong { display: block; font-size: 15px; }
+.subscription-title small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.subscription-badge { padding: 6px 10px; border-radius: 999px; background: rgba(78,159,100,.14); color: #397a4c; font-size: 10px; font-weight: 700; }
+.subscription-badge.grace { background: rgba(196,145,60,.16); color: #8a641f; }
+.subscription-badge.expired, .subscription-badge.cancelled { background: rgba(159,63,50,.13); color: #9f3f32; }
+.subscription-badge.trial { background: rgba(196,91,60,.12); color: var(--accent-deep); }
+.subscription-dates { margin: 14px 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.subscription-dates div { padding: 12px; border-radius: 13px; background: rgba(255,255,255,.32); }
+.subscription-dates span, .subscription-dates strong { display: block; }
+.subscription-dates span { color: var(--muted); font-size: 9px; }
+.subscription-dates strong { margin-top: 4px; font-size: 10px; line-height: 1.5; }
+.renewal-form { align-items: end; }
+.renewal-actions { margin: -4px 0 16px; display: flex; justify-content: flex-end; }
+.subscription-invoices { margin-top: 8px; }
 .dialog-intro { margin: -8px 0 18px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.42); color: var(--muted); font-size: 11px; line-height: 1.7; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .lifecycle-target { margin-bottom: 18px; padding: 16px; display: flex; align-items: center; gap: 12px; border: 1px solid var(--stroke-soft); border-radius: 16px; background: rgba(255,255,255,.36); }
@@ -361,6 +534,7 @@ onMounted(load)
   .platform-metrics { grid-template-columns: 1fr 1fr; }
   .tenant-toolbar { align-items: flex-start; flex-direction: column; }
   .tenant-filters { width: 100%; }
+  .subscription-dates { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {
   .platform-hero { align-items: flex-start; flex-direction: column; }

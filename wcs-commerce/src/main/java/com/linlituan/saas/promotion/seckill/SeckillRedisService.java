@@ -17,11 +17,11 @@ import java.util.Map;
 
 @Service
 public class SeckillRedisService {
-    public static final String STREAM = "wcs:seckill:orders";
     private static final Logger log = LoggerFactory.getLogger(SeckillRedisService.class);
     private static final DefaultRedisScript<Long> RESERVE_SCRIPT = new DefaultRedisScript<>("""
             local stock = tonumber(redis.call('GET', KEYS[1]) or '-1')
             if stock < 0 then return -1 end
+            if redis.call('EXISTS', KEYS[3]) == 1 then return stock end
             local quantity = tonumber(ARGV[1])
             if stock < quantity then return -2 end
             local used = tonumber(redis.call('GET', KEYS[2]) or '0')
@@ -30,9 +30,11 @@ public class SeckillRedisService {
             redis.call('DECRBY', KEYS[1], quantity)
             redis.call('INCRBY', KEYS[2], quantity)
             redis.call('EXPIRE', KEYS[2], ARGV[3])
+            redis.call('SET', KEYS[3], '1', 'EX', ARGV[3])
             return stock - quantity
             """, Long.class);
     private static final DefaultRedisScript<Long> RESTORE_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('DEL', KEYS[3]) == 0 then return 0 end
             if redis.call('EXISTS', KEYS[1]) == 1 then
               redis.call('INCRBY', KEYS[1], ARGV[1])
             end
@@ -55,12 +57,12 @@ public class SeckillRedisService {
         return enabled;
     }
 
-    public ReserveResult reserve(Long tenantId, MarketingActivity activity, Long memberId, int quantity) {
+    public ReserveResult reserve(Long tenantId, MarketingActivity activity, Long memberId, Long requestId, int quantity) {
         if (!enabled) return new ReserveResult(true, -1L);
-        ReserveResult result = executeReserve(tenantId, activity, memberId, quantity);
+        ReserveResult result = executeReserve(tenantId, activity, memberId, requestId, quantity);
         if (result.code() == -1) {
             refresh(activity);
-            result = executeReserve(tenantId, activity, memberId, quantity);
+            result = executeReserve(tenantId, activity, memberId, requestId, quantity);
         }
         if (result.code() == -2) {
             throw new ApiException(HttpStatus.CONFLICT, "SECKILL_STOCK", "秒杀商品已抢完");
@@ -91,40 +93,44 @@ public class SeckillRedisService {
         }
     }
 
-    public void restore(Long tenantId, Long activityId, Long memberId, int quantity) {
-        if (!enabled || activityId == null || quantity <= 0) return;
+    public void warmIfAbsent(MarketingActivity activity) {
+        if (!enabled || activity == null) return;
         try {
-            redis.execute(RESTORE_SCRIPT, List.of(stockKey(tenantId, activityId),
-                    memberKey(tenantId, activityId, memberId)), String.valueOf(quantity));
+            String key = stockKey(activity.getTenantId(), activity.getId());
+            if (Boolean.FALSE.equals(redis.hasKey(key))) refresh(activity);
         } catch (Exception ex) {
-            log.warn("Unable to restore seckill reservation {}:{}: {}", activityId, memberId, ex.getMessage());
+            log.warn("Unable to check seckill stock for activity {}: {}", activity.getId(), ex.getMessage());
         }
     }
 
-    public void publish(Long requestId) {
-        if (!enabled || requestId == null) return;
+    public boolean restore(Long tenantId, Long activityId, Long memberId, Long requestId, int quantity) {
+        if (!enabled || activityId == null || quantity <= 0 || requestId == null) return true;
         try {
-            redis.opsForStream().add(STREAM, Map.of("requestId", String.valueOf(requestId)));
-            redis.opsForStream().trim(STREAM, 2_000, true);
+            Long restored = redis.execute(RESTORE_SCRIPT, List.of(stockKey(tenantId, activityId),
+                    memberKey(tenantId, activityId, memberId), requestKey(tenantId, activityId, requestId)),
+                    String.valueOf(quantity));
+            return restored != null && restored == 1L;
         } catch (Exception ex) {
-            log.warn("Unable to publish seckill request {}; database recovery will retry: {}",
-                    requestId, ex.getMessage());
+            log.warn("Unable to restore seckill reservation {}:{}: {}", activityId, memberId, ex.getMessage());
+            return false;
         }
     }
 
     private ReserveResult executeReserve(Long tenantId, MarketingActivity activity,
-                                         Long memberId, int quantity) {
+                                         Long memberId, Long requestId, int quantity) {
         try {
             Long remaining = redis.execute(RESERVE_SCRIPT,
                     List.of(stockKey(tenantId, activity.getId()),
-                            memberKey(tenantId, activity.getId(), memberId)),
+                            memberKey(tenantId, activity.getId(), memberId), requestKey(tenantId, activity.getId(), requestId)),
                     String.valueOf(quantity), String.valueOf(activity.getPerMember()),
                     String.valueOf(ttl(activity.getEndAt()).toSeconds()));
             long code = remaining == null ? -1 : remaining;
             return new ReserveResult(code >= 0, code);
         } catch (Exception ex) {
             log.error("Redis seckill reservation failed: {}", ex.getMessage());
-            return new ReserveResult(false, -9);
+            // A failed connection has an unknown outcome. Return the durable request
+            // and let the request-key reconciliation make this operation idempotent.
+            return new ReserveResult(true, -9);
         }
     }
 
@@ -139,6 +145,10 @@ public class SeckillRedisService {
 
     private String memberKey(Long tenantId, Long activityId, Long memberId) {
         return "wcs:seckill:member:" + tenantId + ":" + activityId + ":" + memberId;
+    }
+
+    private String requestKey(Long tenantId, Long activityId, Long requestId) {
+        return "wcs:seckill:request:" + tenantId + ":" + activityId + ":" + requestId;
     }
 
     public record ReserveResult(boolean accepted, long code) {

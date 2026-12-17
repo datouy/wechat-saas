@@ -7,6 +7,12 @@ wcs-mobile/dist
 .env.*
 logs
 *.log
+work
+backups
+data
+.tools
+.idea
+.vscode
 .git
 .github
 

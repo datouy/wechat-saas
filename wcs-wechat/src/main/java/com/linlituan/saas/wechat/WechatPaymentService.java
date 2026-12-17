@@ -6,6 +6,7 @@ import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.order.Order;
 import com.linlituan.saas.order.OrderRepository;
+import com.linlituan.saas.order.OrderRefund;
 import com.linlituan.saas.order.OrderService;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
@@ -25,16 +26,19 @@ public class WechatPaymentService {
     private final OrderService orderService;
     private final TenantWechatConfigService tenantConfigs;
     private final WechatPaymentApi paymentApi;
+    private final WechatLatePaymentService latePayments;
 
     public WechatPaymentService(Environment environment, OrderRepository orders,
                                 MemberRepository members, OrderService orderService,
-                                TenantWechatConfigService tenantConfigs, WechatPaymentApi paymentApi) {
+                                TenantWechatConfigService tenantConfigs, WechatPaymentApi paymentApi,
+                                WechatLatePaymentService latePayments) {
         this.environment = environment;
         this.orders = orders;
         this.members = members;
         this.orderService = orderService;
         this.tenantConfigs = tenantConfigs;
         this.paymentApi = paymentApi;
+        this.latePayments = latePayments;
     }
 
     public Map<String, Object> pay(Long tenantId, Long memberId, Long orderId) {
@@ -69,6 +73,18 @@ public class WechatPaymentService {
         Order order = memberOrder(tenantId, memberId, orderId);
         if ("PAID".equals(order.getStatus())) {
             return Map.of("orderId", orderId, "status", "PAID", "alreadyPaid", true);
+        }
+        if ("CANCELLED".equals(order.getStatus()) && "WECHAT".equals(order.getPaymentMode())) {
+            WechatPaymentApi.QueryResponse query = paymentApi.query(tenantId, order.getOrderNo());
+            if ("SUCCESS".equals(query.tradeState())) {
+                if (query.totalCent() != order.getPayAmountCent()) {
+                    throw new ApiException(HttpStatus.BAD_GATEWAY, "PAY_AMOUNT", "微信支付金额与订单不符");
+                }
+                OrderRefund refund = latePayments.compensate(tenantId, orderId, query.totalCent());
+                return Map.of("orderId", orderId, "status", "CANCELLED", "compensating", true,
+                        "refundStatus", refund.getStatus());
+            }
+            return Map.of("orderId", orderId, "status", order.getStatus(), "tradeState", query.tradeState());
         }
         if (!"PENDING".equals(order.getStatus())) {
             return Map.of("orderId", orderId, "status", order.getStatus());

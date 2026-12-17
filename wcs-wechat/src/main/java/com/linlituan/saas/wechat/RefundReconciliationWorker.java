@@ -3,6 +3,8 @@ package com.linlituan.saas.wechat;
 import com.linlituan.saas.order.OrderRefund;
 import com.linlituan.saas.order.OrderRefundRepository;
 import com.linlituan.saas.order.OrderService;
+import com.linlituan.saas.order.OrderRefundCoordinator;
+import com.linlituan.saas.scheduling.ScheduledJobLocked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -14,17 +16,21 @@ public class RefundReconciliationWorker {
     private final OrderRefundRepository refunds;
     private final WechatPaymentApi paymentApi;
     private final OrderService orders;
+    private final OrderRefundCoordinator coordinator;
 
     public RefundReconciliationWorker(OrderRefundRepository refunds, WechatPaymentApi paymentApi,
-                                      OrderService orders) {
+                                      OrderService orders, OrderRefundCoordinator coordinator) {
         this.refunds = refunds;
         this.paymentApi = paymentApi;
         this.orders = orders;
+        this.coordinator = coordinator;
     }
 
     @Scheduled(fixedDelayString = "${app.refund.poll-ms:60000}",
             initialDelayString = "${app.refund.initial-delay-ms:60000}")
+    @ScheduledJobLocked(key = "refund-reconciliation", leaseSeconds = 300)
     public void reconcile() {
+        coordinator.recoverIncomplete();
         for (OrderRefund refund : refunds.findTop50ByStatusOrderByCreatedAtAsc("PROCESSING")) {
             try {
                 WechatPaymentApi.RefundResponse result = paymentApi.queryRefund(

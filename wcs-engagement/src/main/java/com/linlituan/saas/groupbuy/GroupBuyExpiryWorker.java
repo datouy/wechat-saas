@@ -3,6 +3,7 @@ package com.linlituan.saas.groupbuy;
 import com.linlituan.saas.order.Order;
 import com.linlituan.saas.order.OrderRepository;
 import com.linlituan.saas.order.OrderService;
+import com.linlituan.saas.scheduling.ScheduledJobLocked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,26 +21,34 @@ public class GroupBuyExpiryWorker {
     private final GroupBuySessionMemberRepository members;
     private final OrderRepository orders;
     private final OrderService orderService;
+    private final GroupBuyRefundTaskRepository refundTasks;
+    private final GroupBuyRefundTaskService refundTaskService;
     private final TransactionTemplate transaction;
 
     public GroupBuyExpiryWorker(GroupBuySessionRepository sessions,
                                 GroupBuySessionMemberRepository members,
                                 OrderRepository orders, OrderService orderService,
+                                GroupBuyRefundTaskRepository refundTasks,
+                                GroupBuyRefundTaskService refundTaskService,
                                 PlatformTransactionManager transactionManager) {
         this.sessions = sessions;
         this.members = members;
         this.orders = orders;
         this.orderService = orderService;
+        this.refundTasks = refundTasks;
+        this.refundTaskService = refundTaskService;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @Scheduled(fixedDelayString = "${app.group-buy.poll-ms:60000}",
             initialDelayString = "${app.group-buy.initial-delay-ms:60000}")
+    @ScheduledJobLocked(key = "group-buy-expiry", leaseSeconds = 300)
     public void expireSessions() {
         for (GroupBuySession session : sessions
                 .findTop100ByStatusAndEndAtBeforeOrderByEndAtAsc("OPEN", Instant.now())) {
             try {
                 transaction.executeWithoutResult(status -> expireOne(session.getTenantId(), session.getId()));
+                refundTaskService.processSession(session.getTenantId(), session.getId());
             } catch (Exception ex) {
                 log.warn("Failed to expire group session {}: {}", session.getId(), ex.getMessage());
             }
@@ -66,9 +75,19 @@ public class GroupBuyExpiryWorker {
             if ("PENDING".equals(order.getStatus())) {
                 orderService.cancel(locked.getTenantId(), order.getId(), "拼团超时未成团");
             } else if ("PAID".equals(order.getStatus())) {
-                orderService.refund(locked.getTenantId(), order.getId(), null,
-                        "拼团超时未成团自动退款", "group-fail-" + locked.getId() + "-" + order.getId());
+                enqueue(locked.getTenantId(), locked.getId(), order.getId());
             }
         }
+    }
+
+    private void enqueue(Long tenantId, Long sessionId, Long orderId) {
+        if (refundTasks.findByTenantIdAndOrderId(tenantId, orderId).isPresent()) return;
+        GroupBuyRefundTask task = new GroupBuyRefundTask();
+        task.setTenantId(tenantId);
+        task.setSessionId(sessionId);
+        task.setOrderId(orderId);
+        task.setStatus("PENDING");
+        task.setNextAttemptAt(Instant.now());
+        refundTasks.save(task);
     }
 }

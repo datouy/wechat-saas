@@ -48,7 +48,7 @@ onMounted(load)
 <template>
   <div class="view-stack ranking-page">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">LEADERBOARDS</p><h2>榜单配置</h2><p>按时间窗口生成商品、团长、会员和社区榜，控制标题、周期、数量与开放状态。</p></div>
+      <div><p class="eyebrow">榜单配置</p><h2>榜单配置</h2><p>按时间窗口生成商品、团长、会员和社区榜，控制标题、周期、数量与开放状态。</p></div>
     </section>
     <el-skeleton v-if="loading" :rows="8" animated />
     <section v-else class="ranking-grid">

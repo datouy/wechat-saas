@@ -40,7 +40,7 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">AUDIT TRAIL</p><h2>审计日志</h2><p>每一次商品、库存、订单和会员动作都留下可追溯记录。</p></div>
+      <div><p class="eyebrow">操作留痕</p><h2>审计日志</h2><p>每一次商品、库存、订单和会员动作都留下可追溯记录。</p></div>
       <div class="search-row"><input v-model="action" class="glass-input" placeholder="按 action 筛选，例如 order.refund" @keyup.enter="load" /><button type="button" class="button primary" @click="load">查询</button></div>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>

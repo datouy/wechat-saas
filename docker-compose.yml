@@ -32,7 +32,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
       APP_JWT_SECRET: ${APP_JWT_SECRET:?请在 .env 中设置 APP_JWT_SECRET}
       APP_SECURITY_SECRET_ENCRYPTION_KEY: ${APP_SECURITY_SECRET_ENCRYPTION_KEY:?请在 .env 中设置 APP_SECURITY_SECRET_ENCRYPTION_KEY}
+      APP_SECURITY_ACTIVE_KEY_ID: ${APP_SECURITY_ACTIVE_KEY_ID:-legacy}
+      APP_SECURITY_KEY_RING_PRIMARY: ${APP_SECURITY_KEY_RING_PRIMARY:-}
       APP_REDIS_ENABLED: "true"
+      APP_SCHEDULING_ENABLED: ${APP_SCHEDULING_ENABLED:-true}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       APP_SEED_ENABLED: "false"
@@ -142,9 +145,11 @@ services:
     networks: [backend]
 
   minio:
-    image: minio/minio:latest
+    image: wechat-saas-minio:9e49d5e7
+    build:
+      context: ./deploy/minio
+      dockerfile: Dockerfile
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?请在 .env 中设置 MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 中设置 MINIO_ROOT_PASSWORD}

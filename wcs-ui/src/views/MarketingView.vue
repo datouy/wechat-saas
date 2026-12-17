@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import type { FullReductionRow, MarketingActivityRow, ProductRow, ProductSkuRow, SeckillRequestRow } from '../types'
+import { label } from '../utils/labels'
 
 const loading = ref(true)
 const activeTab = ref('activities')
@@ -171,7 +172,7 @@ onMounted(loadAll)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">CAMPAIGNS</p><h2>营销活动</h2><p>秒杀、预售、砍价和满减自动进入结算，活动库存与每人限购可追踪。</p></div>
+      <div><p class="eyebrow">营销活动</p><h2>营销活动</h2><p>秒杀、预售、砍价和满减自动进入结算，活动库存与每人限购可追踪。</p></div>
       <el-button :loading="loading" @click="loadAll">刷新活动</el-button>
     </section>
 
@@ -191,12 +192,12 @@ onMounted(loadAll)
             </article>
             <p v-if="!activities.length" class="muted-copy">暂无营销活动。</p>
           </div>
-          <div class="queue-section"><div class="panel-head"><div><p class="eyebrow">REDIS QUEUE</p><h3>秒杀请求队列</h3></div><button class="button small" type="button" @click="loadAll">刷新队列</button></div>
+          <div class="queue-section"><div class="panel-head"><div><p class="eyebrow">实时队列</p><h3>秒杀请求队列</h3></div><button class="button small" type="button" @click="loadAll">刷新队列</button></div>
             <el-table :data="seckillRequests" class="glass-table" empty-text="暂无秒杀请求">
               <el-table-column prop="requestNo" label="请求号" min-width="190" />
               <el-table-column prop="activityId" label="活动" width="90" />
               <el-table-column prop="memberId" label="会员" width="90" />
-              <el-table-column prop="status" label="状态" width="110" />
+              <el-table-column label="状态" width="110"><template #default="{ row }">{{ label('seckillRequestStatus', row.status) }}</template></el-table-column>
               <el-table-column label="订单" width="90"><template #default="{ row }">{{ row.orderId || '-' }}</template></el-table-column>
               <el-table-column prop="errorMessage" label="失败原因" min-width="180" show-overflow-tooltip />
               <el-table-column label="提交时间" width="170"><template #default="{ row }">{{ time(row.createdAt) }}</template></el-table-column>

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api/client'
 import { useAuthStore } from '../store/auth'
+import { label } from '../utils/labels'
 import type {
   AfterSaleAdminRow, InvoiceRow, LogisticsTrackRow, OrderPageRow, ReviewRow,
   ServiceConversationRow, ShippingTemplateRow
@@ -39,6 +40,7 @@ const logisticsDialog = ref(false)
 const logisticsTarget = ref<OrderPageRow | null>(null)
 const logisticsTracks = ref<LogisticsTrackRow[]>([])
 const logisticsForm = reactive({ description: '', status: 'IN_TRANSIT', company: '', trackingNo: '', nodeTime: '' })
+const logisticsStatusOptions = ['CREATED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERING', 'SIGNED', 'EXCEPTION', 'UPDATE', 'RETURNED']
 const waybillDialog = ref(false)
 const waybillTarget = ref<OrderPageRow | null>(null)
 const waybillForm = reactive({ company: '', prefillTrackingNo: '' })
@@ -331,7 +333,7 @@ onMounted(loadAll)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">OPERATIONS</p><h2>履约与售后</h2><p>运费、轨迹、核销、客服、评价和电子发票在同一张工作台上完成。</p></div>
+      <div><p class="eyebrow">履约中心</p><h2>履约与售后</h2><p>运费、轨迹、核销、客服、评价和电子发票在同一张工作台上完成。</p></div>
       <button type="button" class="button" :disabled="loading" @click="loadAll">{{ loading ? '加载中' : '刷新全部' }}</button>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>
@@ -357,8 +359,8 @@ onMounted(loadAll)
           </div>
           <el-table :data="orders.filter(order => order.logisticsNo || order.deliveryType === 'PICKUP')" class="glass-table" empty-text="暂无履约订单" max-height="460">
             <el-table-column prop="orderNo" label="订单号" min-width="180" />
-            <el-table-column prop="status" label="状态" width="105" />
-            <el-table-column label="方式" width="80"><template #default="{ row }">{{ row.deliveryType === 'PICKUP' ? '自提' : '配送' }}</template></el-table-column>
+            <el-table-column label="状态" width="105"><template #default="{ row }">{{ label('orderStatus', row.status) }}</template></el-table-column>
+            <el-table-column label="方式" width="100"><template #default="{ row }">{{ label('deliveryType', row.deliveryType) }}</template></el-table-column>
             <el-table-column label="物流" min-width="170"><template #default="{ row }">{{ row.logisticsCompany || '-' }} {{ row.logisticsNo || '' }}</template></el-table-column>
             <el-table-column label="操作" width="150"><template #default="{ row }"><button class="text-link" type="button" @click="openLogistics(row)">轨迹</button><button v-if="row.status === 'PAID' && row.deliveryType === 'HOME'" class="text-link" type="button" @click="openWaybill(row)">电子面单</button></template></el-table-column>
           </el-table>
@@ -367,11 +369,11 @@ onMounted(loadAll)
         <el-tab-pane label="售后" name="after-sales">
           <el-table :data="afterSales" class="glass-table" empty-text="暂无售后申请" max-height="520">
             <el-table-column label="订单/会员" min-width="130"><template #default="{ row }">#{{ row.orderId }} · 会员 {{ row.memberId }}</template></el-table-column>
-            <el-table-column prop="type" label="类型" width="115" />
+            <el-table-column label="类型" width="115"><template #default="{ row }">{{ label('afterSaleType', row.type) }}</template></el-table-column>
             <el-table-column prop="reason" label="原因" min-width="180" show-overflow-tooltip />
             <el-table-column label="金额" width="100"><template #default="{ row }">{{ money(row.desiredAmountCent) }}</template></el-table-column>
             <el-table-column label="时效" width="150"><template #default="{ row }"><span :class="{ danger: row.overdue }">{{ row.overdue ? '已超时' : time(row.slaDeadline) }}</span></template></el-table-column>
-            <el-table-column label="状态" width="115"><template #default="{ row }"><span class="status-pill">{{ row.status }}</span></template></el-table-column>
+            <el-table-column label="状态" width="115"><template #default="{ row }"><span class="status-pill">{{ label('afterSaleStatus', row.status) }}</span></template></el-table-column>
             <el-table-column label="操作" width="220"><template #default="{ row }"><button v-if="row.status === 'PENDING'" class="text-link" type="button" @click="handleAfterSale(row, true)">通过</button><button v-if="row.status === 'PENDING'" class="text-link danger" type="button" @click="handleAfterSale(row, false)">拒绝</button><button v-if="row.status === 'RETURNING'" class="text-link" type="button" @click="receiveReturn(row)">确认收货</button><button v-if="row.status === 'WAIT_EXCHANGE'" class="text-link" type="button" @click="shipExchange(row)">寄出换货</button></template></el-table-column>
           </el-table>
         </el-tab-pane>
@@ -381,7 +383,7 @@ onMounted(loadAll)
             <el-table-column label="商品/订单" min-width="140"><template #default="{ row }">商品 {{ row.productId }}<br /><small>订单 {{ row.orderId }}</small></template></el-table-column>
             <el-table-column label="评分" width="90"><template #default="{ row }">{{ '★'.repeat(row.rating) }}</template></el-table-column>
             <el-table-column prop="content" label="评价" min-width="240" show-overflow-tooltip />
-            <el-table-column prop="status" label="状态" width="105" />
+            <el-table-column label="状态" width="105"><template #default="{ row }">{{ label('reviewStatus', row.status) }}</template></el-table-column>
             <el-table-column label="操作" width="190"><template #default="{ row }"><button v-if="row.status !== 'APPROVED'" class="text-link" type="button" @click="moderateReview(row, 'APPROVED')">通过</button><button v-if="row.status !== 'REJECTED'" class="text-link danger" type="button" @click="moderateReview(row, 'REJECTED')">隐藏</button><button class="text-link" type="button" @click="replyReview(row)">回复</button></template></el-table-column>
           </el-table>
         </el-tab-pane>
@@ -406,9 +408,9 @@ onMounted(loadAll)
           <el-table :data="invoices" class="glass-table" empty-text="暂无开票申请" max-height="520">
             <el-table-column prop="orderId" label="订单 ID" width="100" />
             <el-table-column prop="title" label="抬头" min-width="160" />
-            <el-table-column prop="invoiceType" label="类型" width="100" />
+            <el-table-column label="类型" width="120"><template #default="{ row }">{{ label('invoiceType', row.invoiceType) }}</template></el-table-column>
             <el-table-column prop="email" label="邮箱" min-width="170" />
-            <el-table-column prop="status" label="状态" width="105" />
+            <el-table-column label="状态" width="105"><template #default="{ row }">{{ label('invoiceStatus', row.status) }}</template></el-table-column>
             <el-table-column label="操作" width="110"><template #default="{ row }"><a v-if="row.downloadUrl" :href="row.downloadUrl" target="_blank" class="text-link">下载</a><button v-else-if="row.status === 'REQUESTED' && canIssueInvoices" class="text-link" type="button" @click="openInvoice(row)">开票</button><span v-else-if="row.status === 'REQUESTED'" class="muted-copy">仅负责人</span></template></el-table-column>
           </el-table>
         </el-tab-pane>
@@ -431,10 +433,10 @@ onMounted(loadAll)
     <el-dialog v-model="logisticsDialog" title="物流轨迹" width="600px">
       <p class="dialog-hint">{{ logisticsTarget?.orderNo }} · {{ logisticsTarget?.logisticsCompany }} {{ logisticsTarget?.logisticsNo }}</p>
       <div class="track-actions"><button class="button small" type="button" @click="syncLogistics">同步服务商轨迹</button></div>
-      <div class="track-list"><div v-for="track in logisticsTracks" :key="track.id" class="track-row"><i></i><div><strong>{{ track.description }}</strong><small>{{ time(track.nodeTime) }} · {{ track.status || 'UPDATE' }}</small></div></div><p v-if="!logisticsTracks.length" class="muted-copy">暂无轨迹</p></div>
+      <div class="track-list"><div v-for="track in logisticsTracks" :key="track.id" class="track-row"><i></i><div><strong>{{ track.description }}</strong><small>{{ time(track.nodeTime) }} · {{ label('logisticsStatus', track.status || 'UPDATE') }}</small></div></div><p v-if="!logisticsTracks.length" class="muted-copy">暂无轨迹</p></div>
       <el-form label-position="top">
         <el-form-item label="节点描述"><el-input v-model="logisticsForm.description" maxlength="300" /></el-form-item>
-        <div class="dialog-grid"><el-form-item label="节点状态"><el-input v-model="logisticsForm.status" /></el-form-item><el-form-item label="发生时间"><el-input v-model="logisticsForm.nodeTime" placeholder="留空为当前时间" /></el-form-item></div>
+        <div class="dialog-grid"><el-form-item label="节点状态"><el-select v-model="logisticsForm.status" style="width:100%"><el-option v-for="item in logisticsStatusOptions" :key="item" :label="label('logisticsStatus', item)" :value="item" /></el-select></el-form-item><el-form-item label="发生时间"><el-input v-model="logisticsForm.nodeTime" placeholder="留空为当前时间" /></el-form-item></div>
         <button class="button primary" type="button" @click="addTrack">追加轨迹</button>
       </el-form>
     </el-dialog>

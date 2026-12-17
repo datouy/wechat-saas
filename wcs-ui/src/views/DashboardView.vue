@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { DashboardData } from '../types'
+import { label } from '../utils/labels'
 
 const data = ref<DashboardData | null>(null)
 const loading = ref(true)
@@ -45,7 +46,7 @@ onMounted(async () => {
   <div class="view-stack">
     <section class="hero-strip glass-card" v-tilt>
       <div>
-        <p class="eyebrow">TODAY AT A GLANCE</p>
+        <p class="eyebrow">今日经营概览</p>
         <h2>今天的社区，正在发生。</h2>
         <p>把订单、履约和会员变化收在同一张玻璃卡片里，少一点翻找，多一点判断。</p>
       </div>
@@ -78,7 +79,7 @@ onMounted(async () => {
 
       <Transition name="expand">
         <div v-if="expanded" class="metric-detail glass-card">
-          <p class="eyebrow">DETAIL</p>
+          <p class="eyebrow">指标说明</p>
           <h3>{{ metrics.find(item => item.key === expanded)?.label }}</h3>
           <p>{{ metrics.find(item => item.key === expanded)?.detail }}</p>
           <button type="button" class="button ghost small" @click="expanded = null">收起</button>
@@ -88,7 +89,7 @@ onMounted(async () => {
       <section class="panel-grid">
         <article class="glass-card panel-card" v-tilt>
           <div class="panel-heading">
-            <div><p class="eyebrow">RECENT ORDERS</p><h3>最近订单</h3></div>
+            <div><p class="eyebrow">最新动态</p><h3>最近订单</h3></div>
             <router-link class="text-link" to="/orders">查看全部</router-link>
           </div>
           <el-table :data="data?.recentOrders || []" class="glass-table" empty-text="暂无订单">
@@ -98,7 +99,7 @@ onMounted(async () => {
               <template #default="{ row }">{{ formatMoney(row.payAmountCent) }}</template>
             </el-table-column>
             <el-table-column label="状态" width="110">
-              <template #default="{ row }"><span class="status-pill">{{ row.status }}</span></template>
+              <template #default="{ row }"><span class="status-pill">{{ label('orderStatus', row.status) }}</span></template>
             </el-table-column>
             <el-table-column label="时间" min-width="160">
               <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
@@ -107,7 +108,7 @@ onMounted(async () => {
         </article>
 
         <aside class="glass-card panel-card side-panel" v-tilt>
-          <p class="eyebrow">NEXT BEST ACTION</p>
+          <p class="eyebrow">优先处理</p>
           <h3>今天先做什么？</h3>
           <ol class="action-list">
             <li><span>01</span><div><strong>清理待处理订单</strong><small>减少库存占用，及时完成履约。</small></div></li>

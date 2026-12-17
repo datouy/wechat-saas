@@ -60,6 +60,7 @@ public class NotificationCenterService {
             delivery.setNotificationId(notification.getId());
             delivery.setChannel(channel);
             delivery.setPayloadJson(payload(notification));
+            delivery.setIdempotencyKey("notification-" + notification.getId() + "-" + channel);
             if ("IN_APP".equals(channel)) {
                 delivery.setStatus("SENT");
                 delivery.setSentAt(Instant.now());

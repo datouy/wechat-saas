@@ -2,10 +2,12 @@
 import { onShow } from '@dcloudio/uni-app'
 import { reactive, ref } from 'vue'
 import { api } from '../../api/client'
+import { label } from '../../utils/labels'
 
 const account = ref(null)
 const withdrawals = ref([])
 const loading = ref(true)
+const submitting = ref(false)
 const unavailable = ref('')
 const form = reactive({ amountYuan: '', accountName: '', accountNo: '', bankName: '' })
 
@@ -33,16 +35,26 @@ async function load() {
 }
 
 async function submit() {
-  const amountCent = Math.round(Number(form.amountYuan || 0) * 100)
+  if (submitting.value) return
+  const rawAmount = String(form.amountYuan || '').trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(rawAmount)) {
+    uni.showToast({ title: '请输入正确的提现金额，最多两位小数', icon: 'none' }); return
+  }
+  const amountCent = Math.round(Number(rawAmount) * 100)
   if (!amountCent || !form.accountName.trim() || !form.accountNo.trim()) {
     uni.showToast({ title: '请填写提现金额和收款账户', icon: 'none' }); return
   }
+  const availableCent = Number(account.value?.availableCent || 0)
+  if (amountCent > availableCent) {
+    uni.showToast({ title: `提现金额不能超过可提现余额 ${money(availableCent)}`, icon: 'none' }); return
+  }
+  submitting.value = true
   try {
     await api.requestLeaderWithdrawal({
       amountCent,
-      accountName: form.accountName,
-      accountNo: form.accountNo,
-      bankName: form.bankName || null
+      accountName: form.accountName.trim(),
+      accountNo: form.accountNo.trim(),
+      bankName: form.bankName.trim() || null
     })
     uni.showToast({ title: '提现申请已提交', icon: 'success' })
     form.accountName = ''
@@ -51,6 +63,8 @@ async function submit() {
     await load()
   } catch (err) {
     uni.showToast({ title: err.message || '提现失败', icon: 'none' })
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -59,7 +73,7 @@ onShow(load)
 
 <template>
   <view class="page-pad">
-    <view class="eyebrow">LEADER WALLET</view>
+    <view class="eyebrow">团长收益</view>
     <view class="page-title">团长钱包</view>
     <view v-if="loading" class="state glass">加载中…</view>
     <view v-else-if="unavailable" class="state glass">{{ unavailable }}</view>
@@ -74,10 +88,10 @@ onShow(load)
         <input v-model="form.accountName" class="field" placeholder="收款人姓名" />
         <input v-model="form.accountNo" class="field" placeholder="银行卡号 / 收款账号" />
         <input v-model="form.bankName" class="field" placeholder="开户行（选填）" />
-        <button class="primary-button" @click="submit">提交提现申请</button>
+        <button class="primary-button" :disabled="submitting" @click="submit">{{ submitting ? '正在提交…' : '提交提现申请' }}</button>
       </view>
       <view class="list">
-        <view v-for="row in withdrawals" :key="row.id" class="list-item glass"><view class="row"><text>{{ money(row.amountCent) }}</text><text class="pill">{{ row.status }}</text></view><text class="muted">{{ time(row.createdAt) }} · {{ row.bankName || '' }} {{ row.accountNo }}</text><text v-if="row.reviewNote" class="muted">审核备注：{{ row.reviewNote }}</text></view>
+        <view v-for="row in withdrawals" :key="row.id" class="list-item glass"><view class="row"><text>{{ money(row.amountCent) }}</text><text class="pill">{{ label('withdrawalStatus', row.status) }}</text></view><text class="muted">{{ time(row.createdAt) }} · {{ row.bankName || '' }} {{ row.accountNo }}</text><text v-if="row.reviewNote" class="muted">审核备注：{{ row.reviewNote }}</text></view>
         <view v-if="!withdrawals.length" class="state glass">暂无提现记录。</view>
       </view>
     </template>
@@ -98,6 +112,7 @@ onShow(load)
 .form-title { font-weight: 700; }
 .field { min-height: 74rpx; padding: 18rpx; border-radius: 18rpx; background: rgba(255,255,255,.48); font-size: 22rpx; }
 .primary-button { min-height: 78rpx; border-radius: 999rpx; background: #c45b3c; color: #fff; font-size: 23rpx; }
+.primary-button[disabled] { opacity: .45; }
 .list { margin-top: 20rpx; display: grid; gap: 12rpx; }
 .list-item { padding: 22rpx; display: grid; gap: 7rpx; }
 .row { display: flex; justify-content: space-between; gap: 14rpx; }

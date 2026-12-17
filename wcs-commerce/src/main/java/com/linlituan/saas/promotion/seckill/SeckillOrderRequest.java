@@ -1,5 +1,9 @@
 package com.linlituan.saas.promotion.seckill;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -14,7 +18,8 @@ import java.time.Instant;
 @Getter
 @Setter
 @NoArgsConstructor
-public class SeckillOrderRequest {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class SeckillOrderRequest implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -44,6 +49,9 @@ public class SeckillOrderRequest {
     @Column(nullable = false, length = 24)
     private String status = "REQUESTED";
     private Long orderId;
+    @Column(nullable = false) private Boolean redisRestored = false;
+    private Instant processingStartedAt;
+    @Column(nullable = false) private Integer attempts = 0;
     @Column(length = 500)
     private String errorMessage;
     @CreationTimestamp

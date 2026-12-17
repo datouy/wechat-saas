@@ -1,7 +1,8 @@
 <script setup>
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
-import { onMounted, ref } from 'vue'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
+import { ref } from 'vue'
 import { api } from '../../api/client'
+import { label } from '../../utils/labels'
 
 const hotProducts = ref([])
 const recommendations = ref([])
@@ -19,7 +20,6 @@ function goProducts() { uni.switchTab({ url: '/pages/products/products' }) }
 function openProduct(product) { uni.navigateTo({ url: '/pages/product-detail/product-detail?id=' + product.id }) }
 function openCart() { uni.navigateTo({ url: '/pages/cart/cart' }) }
 function openMarketing() { uni.navigateTo({ url: '/pages/marketing/marketing' }) }
-function statusLabel(status) { return { OPEN: '拼团中', SUCCESS: '已成团', FAILED: '未成团', CANCELLED: '已取消' }[status] || status }
 
 function checkoutGroup(activity, session) {
   uni.navigateTo({ url: `/pages/checkout/checkout?productId=${activity.productId}&skuId=${activity.skuId || ''}&quantity=1&groupBuyId=${activity.id}&groupBuySessionId=${session.id}` })
@@ -74,6 +74,7 @@ async function authorizeSubscriptions() {
 
 async function load() {
   if (!uni.getStorageSync('wechat_saas_token')) { goLogin(); return }
+  error.value = ''
   try {
     const [hot, recommended, groups, ranking, home] = await Promise.all([
       api.hotProducts(7, 6), api.recommendations(6), api.groupBuys(), api.ranking('PRODUCT', 7), api.storefront()
@@ -91,7 +92,7 @@ async function load() {
 }
 
 onLoad(options => { inviteCode.value = options.inviteCode || '' })
-onMounted(load)
+onShow(load)
 onShareAppMessage(() => ({
   title: sharingSession.value ? `一起拼「${sharingSession.value.activityTitle}」` : '邻里团，一起买更划算',
   path: sharingSession.value ? `/pages/index/index?inviteCode=${sharingSession.value.inviteCode}` : '/pages/index/index'
@@ -108,7 +109,7 @@ function openPost(post) { uni.navigateTo({ url: '/pages/content-post/content-pos
 
 <template>
   <view class="page-pad">
-    <view class="topline"><view><text class="eyebrow">NEIGHBORHOOD MARKET</text><view class="title">邻里团</view></view><view class="member-dot" @click="uni.switchTab({ url: '/pages/mine/mine' })">邻</view></view>
+    <view class="topline"><view><text class="eyebrow">社区市集</text><view class="title">邻里团</view></view><view class="member-dot" @click="uni.switchTab({ url: '/pages/mine/mine' })">邻</view></view>
     <swiper v-if="storefront?.banners?.length" class="banner-swiper" indicator-dots autoplay circular>
       <swiper-item v-for="banner in storefront.banners" :key="banner.id" @click="openBanner(banner)"><image :src="banner.imageUrl" mode="aspectFill" class="banner-image" /></swiper-item>
     </swiper>
@@ -117,19 +118,19 @@ function openPost(post) { uni.navigateTo({ url: '/pages/content-post/content-pos
     <view v-if="loading" class="loading glass">正在把社区好物装进玻璃盒…</view>
     <template v-else>
       <view v-if="storefront?.pages?.length || storefront?.posts?.length" class="editorial-strip">
-        <view v-for="page in storefront.pages" :key="'page-' + page.id" class="editorial-card glass" @click="openTopic(page)"><text class="eyebrow">TOPIC</text><view class="editorial-title">{{ page.title }}</view><text class="muted">专题精选 →</text></view>
-        <view v-for="post in storefront.posts.slice(0, 2)" :key="'post-' + post.id" class="editorial-card glass" @click="openPost(post)"><text class="eyebrow">JOURNAL</text><view class="editorial-title">{{ post.title }}</view><text class="muted">{{ post.summary || '内容种草 →' }}</text></view>
+        <view v-for="page in storefront.pages" :key="'page-' + page.id" class="editorial-card glass" @click="openTopic(page)"><text class="eyebrow">专题精选</text><view class="editorial-title">{{ page.title }}</view><text class="muted">专题精选 →</text></view>
+        <view v-for="post in storefront.posts.slice(0, 2)" :key="'post-' + post.id" class="editorial-card glass" @click="openPost(post)"><text class="eyebrow">邻里生活</text><view class="editorial-title">{{ post.title }}</view><text class="muted">{{ post.summary || '内容种草 →' }}</text></view>
       </view>
-      <view class="section-head"><view><text class="eyebrow">HOT NOW</text><view class="section-title">今日热榜</view></view><text class="more-link" @click="goProducts">全部好物 →</text></view>
-      <view class="product-grid"><view v-for="(product, index) in hotProducts" :key="product.id" class="product-card glass" @click="openProduct(product)"><view class="rank-chip">{{ index + 1 }}</view><view class="product-mark">{{ product.name.slice(0, 1) }}</view><view class="product-name">{{ product.name }}</view><view class="product-desc">{{ product.description || '社区热销' }}</view><view class="product-foot"><text class="price">{{ money(product.priceCent) }}</text><text class="stock">销量 {{ product.sales }}</text></view></view></view>
+      <view class="section-head"><view><text class="eyebrow">热卖榜单</text><view class="section-title">今日热榜</view></view><text class="more-link" @click="goProducts">全部好物 →</text></view>
+      <view class="product-grid"><view v-for="(product, index) in hotProducts" :key="product.id" class="product-card glass" @click="openProduct(product)"><view class="rank-chip">{{ index + 1 }}</view><view class="product-mark">{{ product.name.slice(0, 1) }}</view><view class="product-name">{{ product.name }}</view><view class="product-desc">{{ product.description || '社区热销' }}</view><view class="product-foot"><text class="price">{{ money(product.priceCent) }}</text><text class="stock">销量 {{ product.sales || 0 }}</text></view></view></view>
 
-      <view class="section-head"><view><text class="eyebrow">RECOMMENDED</text><view class="section-title">为你推荐</view></view></view>
+      <view class="section-head"><view><text class="eyebrow">猜你喜欢</text><view class="section-title">为你推荐</view></view></view>
       <view class="product-grid"><view v-for="product in recommendations" :key="product.id" class="product-card glass" @click="openProduct(product)"><view class="product-mark">{{ product.name.slice(0, 1) }}</view><view class="product-name">{{ product.name }}</view><view class="product-desc">{{ product.description || '根据近期浏览推荐' }}</view><view class="product-foot"><text class="price">{{ money(product.priceCent) }}</text><text class="stock">{{ product.unit || '件' }}</text></view></view></view>
 
-      <view class="section-head"><view><text class="eyebrow">GROUP BUY</text><view class="section-title">正在拼团</view></view></view>
+      <view class="section-head"><view><text class="eyebrow">邻里拼团</text><view class="section-title">正在拼团</view></view></view>
       <view class="group-list">
         <view v-for="activity in groupBuys" :key="activity.id" class="group-card glass">
-          <view class="group-top"><text class="pill">{{ activity.status }}</text><text class="muted">{{ activity.minParticipants }} 人成团</text></view>
+          <view class="group-top"><text class="pill">{{ label('groupBuyStatus', activity.status, '拼团中') }}</text><text class="muted">{{ activity.minParticipants }} 人成团</text></view>
           <view class="group-name">{{ activity.title }}</view><view class="group-desc">{{ activity.productName }} · {{ activity.skuName }} · {{ money(activity.groupPriceCent) }}</view>
           <view v-for="session in activity.sessions.filter(item => item.status === 'OPEN')" :key="session.id" class="session-row">
             <view><text class="session-leader">{{ session.leaderName }} 的团</text><text class="muted">已付 {{ session.paidCount }}/{{ session.requiredParticipants }} · 还差 {{ session.remaining }} 人</text></view>
@@ -145,7 +146,7 @@ function openPost(post) { uni.navigateTo({ url: '/pages/content-post/content-pos
         </view>
       </view>
 
-      <view class="section-head"><view><text class="eyebrow">PRODUCT RANK</text><view class="section-title">商品成交榜</view></view></view>
+      <view class="section-head"><view><text class="eyebrow">成交排行</text><view class="section-title">商品成交榜</view></view></view>
       <view class="ranking-card glass"><view v-for="entry in productRanking?.entries || []" :key="entry.subjectId" class="ranking-row"><text class="ranking-no">{{ entry.rank }}</text><text>{{ entry.name }}</text><text class="price">{{ money(entry.valueCent) }}</text></view><view v-if="!productRanking?.entries?.length" class="muted ranking-empty">当前周期暂无成交数据</view></view>
     </template>
   </view>

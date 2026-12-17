@@ -228,7 +228,7 @@ onMounted(async () => {
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">CATALOG</p><h2>商品中心</h2><p>分类、规格 SKU、图文详情、价格库存与上下架统一管理。</p></div>
+      <div><p class="eyebrow">商品中心</p><h2>商品中心</h2><p>分类、规格 SKU、图文详情、价格库存与上下架统一管理。</p></div>
       <button type="button" class="button primary" @click="openCreate">新增商品</button>
     </section>
 

@@ -65,7 +65,7 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">MEMBERS</p><h2>社区会员</h2><p>看见复购、积分和每一次被认真对待的关系。</p></div>
+      <div><p class="eyebrow">社区会员</p><h2>社区会员</h2><p>看见复购、积分和每一次被认真对待的关系。</p></div>
       <div class="search-row"><input v-model="keyword" class="glass-input" placeholder="搜索昵称" @keyup.enter="load" /><button type="button" class="button primary" @click="load">搜索</button></div>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>

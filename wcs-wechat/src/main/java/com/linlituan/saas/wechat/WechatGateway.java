@@ -56,6 +56,11 @@ public class WechatGateway {
 
     public Map<String, Object> sendSubscribeMessage(Long tenantId, String openid, String templateId,
                                                     String page, Map<String, Object> data) {
+        return sendSubscribeMessage(tenantId, openid, templateId, page, data, null);
+    }
+
+    public Map<String, Object> sendSubscribeMessage(Long tenantId, String openid, String templateId,
+                                                    String page, Map<String, Object> data, String idempotencyKey) {
         if (isMock(tenantId)) {
             return Map.of("errcode", 0, "errmsg", "ok", "mock", true);
         }
@@ -68,6 +73,9 @@ public class WechatGateway {
         body.put("template_id", templateId);
         if (page != null && !page.isBlank()) body.put("page", page);
         body.put("data", data == null ? Map.of() : data);
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            body.put("client_msg_id", idempotencyKey.substring(0, Math.min(64, idempotencyKey.length())));
+        }
         JsonNode result = postJson("https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=" + encode(token), body);
         if (result.hasNonNull("errcode") && result.path("errcode").asInt() != 0) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_SUBSCRIBE", result.path("errmsg").asText("订阅消息发送失败"));

@@ -1,9 +1,10 @@
-import axios from 'axios'
+import axios, { type InternalAxiosRequestConfig } from 'axios'
 import type {
   ApiEnvelope, AppointmentRow, AppointmentServiceRow, AuditRow, CategoryNode, CouponRow, CouponTemplateRow,
   DashboardData, FormRow, FormStatsRow, GroupBuyRow, InventoryAdjustmentRow, LoginResult,
   MemberRow, OrderDetailRow, OrderPageRow, PageResult, PointsView, ProductRow, RefundRow,
-  ProductUpsertPayload, PlatformTenantCreatePayload, PlatformTenantRow, PlatformTenantStatus,
+  ProductUpsertPayload, PlatformTenantCreatePayload, PlatformTenantRow, PlatformTenantStats, PlatformTenantStatus,
+  ServicePlan, TenantSubscription, SubscriptionInvoice,
   RankingBoardRow, RankingConfigRow,
   SubscriptionAdminData, TenantInfo, TenantUserRow, TenantUserRole, TenantUserStatus,
   ShippingTemplateRow, LogisticsTrackRow, WaybillRow, ReviewRow, AfterSaleAdminRow, ServiceConversationRow,
@@ -11,7 +12,8 @@ import type {
   StoreBannerRow, StorePageRow, ContentPostRow, MarketingActivityRow, FullReductionRow,
   LeaderWithdrawalRow, ReconciliationRow, ReconciliationSummaryRow, AnalyticsReportRow, CommissionRow,
   SeckillRequestRow, AssetRow, StoreRow, WarehouseRow, WarehouseStockRow, TenantQuotaUsageRow
-  , UnifiedNotificationRow, NotificationDeliveryRow, RiskEventRow, PrivacyConsentRow, PaymentBillSummaryRow
+  , UnifiedNotificationRow, NotificationDeliveryRow, RiskEventRow, PrivacyConsentRow, PaymentBillSummaryRow,
+  TokenRefreshResult
 } from '../types'
 
 const client = axios.create({
@@ -19,21 +21,60 @@ const client = axios.create({
   timeout: 15000
 })
 
+let refreshPromise: Promise<string> | null = null
+const rawClient = axios.create({ baseURL: '/api', timeout: 15000 })
+
+function saveTokens(result: TokenRefreshResult) {
+  localStorage.setItem('wechat_saas_token', result.token)
+  localStorage.setItem('wechat_saas_refresh_token', result.refreshToken)
+}
+
+function clearSession() {
+  localStorage.removeItem('wechat_saas_token')
+  localStorage.removeItem('wechat_saas_refresh_token')
+  localStorage.removeItem('wechat_saas_user')
+  localStorage.removeItem('wechat_saas_tenant')
+  window.dispatchEvent(new CustomEvent('wechat-saas:session-expired'))
+}
+
+async function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = localStorage.getItem('wechat_saas_refresh_token')
+      if (!refreshToken) throw new Error('登录状态已失效')
+      const response = await rawClient.post<ApiEnvelope<TokenRefreshResult>>('/auth/refresh', { refreshToken })
+      if (!response.data.success || !response.data.data) throw new Error(response.data.message || '登录状态已失效')
+      saveTokens(response.data.data)
+      return response.data.data.token
+    })().finally(() => { refreshPromise = null })
+  }
+  return refreshPromise
+}
+
 client.interceptors.request.use(config => {
   const token = localStorage.getItem('wechat_saas_token')
   if (token) config.headers.Authorization = 'Bearer ' + token
   return config
 })
 
-client.interceptors.response.use(
-  response => response,
-  error => {
-    if (error.response && error.response.status === 401) {
-      localStorage.removeItem('wechat_saas_token')
+type RetriableRequest = InternalAxiosRequestConfig & { _authRetried?: boolean }
+
+client.interceptors.response.use(response => response, async error => {
+  const request = error.config as RetriableRequest | undefined
+  const url = String(request?.url || '')
+  if (error.response?.status === 401 && request && !request._authRetried
+      && !url.includes('/auth/login') && !url.includes('/auth/refresh')) {
+    request._authRetried = true
+    try {
+      const token = await refreshAccessToken()
+      request.headers.Authorization = 'Bearer ' + token
+      return client(request)
+    } catch {
+      clearSession()
     }
-    return Promise.reject(error)
   }
-)
+  return Promise.reject(error)
+})
 
 async function unwrap<T>(promise: Promise<{ data: ApiEnvelope<T> }>): Promise<T> {
   const response = await promise
@@ -42,8 +83,25 @@ async function unwrap<T>(promise: Promise<{ data: ApiEnvelope<T> }>): Promise<T>
 }
 
 export const api = {
-  login(tenantCode: string, username: string, password: string) {
-    return unwrap<LoginResult>(client.post('/auth/login', { tenantCode, username, password }))
+  async login(tenantCode: string, username: string, password: string, mfaCode = '') {
+    const result = await unwrap<LoginResult>(client.post('/auth/login', { tenantCode, username, password, mfaCode }))
+    saveTokens({ token: result.token, refreshToken: result.refreshToken, expiresIn: result.expiresIn })
+    return result
+  },
+  logout(refreshToken: string) {
+    return rawClient.post('/auth/logout', { refreshToken })
+  },
+  mfaStatus() {
+    return unwrap<{ enabled: boolean }>(client.get('/auth/mfa'))
+  },
+  setupMfa() {
+    return unwrap<{ secret: string; otpauthUri: string }>(client.post('/auth/mfa/setup'))
+  },
+  enableMfa(code: string) {
+    return unwrap<{ enabled: boolean }>(client.post('/auth/mfa/enable', { code }))
+  },
+  disableMfa(password: string, code: string) {
+    return unwrap<{ enabled: boolean }>(client.delete('/auth/mfa', { data: { password, code } }))
   },
   me() {
     return unwrap<LoginResult['user']>(client.get('/auth/me'))
@@ -203,8 +261,29 @@ export const api = {
   permissionCatalog() {
     return unwrap<Record<string, string>>(client.get('/admin/users/permissions'))
   },
-  platformTenants() {
-    return unwrap<PlatformTenantRow[]>(client.get('/platform/tenants'))
+  platformTenants(params: { page?: number; size?: number; keyword?: string; status?: string } = {}) {
+    return unwrap<PageResult<PlatformTenantRow>>(client.get('/platform/tenants', { params }))
+  },
+  platformTenantStats() {
+    return unwrap<PlatformTenantStats>(client.get('/platform/tenants/stats'))
+  },
+  servicePlans() {
+    return unwrap<ServicePlan[]>(client.get('/platform/service-plans'))
+  },
+  tenantSubscription(tenantId: number) {
+    return unwrap<TenantSubscription>(client.get('/platform/tenants/' + tenantId + '/subscription'))
+  },
+  tenantSubscriptionInvoices(tenantId: number) {
+    return unwrap<SubscriptionInvoice[]>(client.get('/platform/tenants/' + tenantId + '/subscription/invoices'))
+  },
+  issueTenantRenewalInvoice(tenantId: number, payload: { billingCycles: number; invoiceTitle?: string; taxNo?: string; email?: string }) {
+    return unwrap<SubscriptionInvoice>(client.post('/platform/tenants/' + tenantId + '/subscription/invoices', payload))
+  },
+  payTenantRenewalInvoice(tenantId: number, invoiceId: number, downloadUrl?: string) {
+    return unwrap<SubscriptionInvoice>(client.post('/platform/tenants/' + tenantId + '/subscription/invoices/' + invoiceId + '/pay', { downloadUrl }))
+  },
+  setTenantAutoRenew(tenantId: number, enabled: boolean) {
+    return unwrap<TenantSubscription>(client.patch('/platform/tenants/' + tenantId + '/subscription/auto-renew', { enabled }))
   },
   createPlatformTenant(payload: PlatformTenantCreatePayload) {
     return unwrap<PlatformTenantRow>(client.post('/platform/tenants', payload))

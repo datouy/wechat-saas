@@ -7,6 +7,7 @@ const instance = getCurrentInstance()
 const product = ref(null)
 const tenant = ref(uni.getStorageSync('wechat_saas_tenant') || {})
 const drawing = ref(false)
+const error = ref('')
 
 function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
@@ -58,7 +59,7 @@ function drawPoster() {
     ctx.fillText(tenant.value.name || '邻里团', 40, 300)
     ctx.setFillStyle('#2b1f1a')
     ctx.setFontSize(20)
-    ctx.fillText('COMMUNITY SELECT', 40, 430)
+    ctx.fillText('邻里严选', 40, 430)
     ctx.setFontSize(46)
     splitText(ctx, product.value.description || '把社区好物带回生活。', 500, 46)
       .forEach((line, index) => ctx.fillText(line, 40, 500 + index * 58))
@@ -77,6 +78,9 @@ function drawPoster() {
 }
 
 function savePoster() {
+  if (!product.value) {
+    uni.showToast({ title: '商品信息尚未加载完成', icon: 'none' }); return
+  }
   uni.canvasToTempFilePath({
     canvasId: 'posterCanvas',
     success(result) {
@@ -98,8 +102,12 @@ function savePoster() {
 }
 
 onLoad(async options => {
-  product.value = await api.product(options.id)
-  drawPoster()
+  try {
+    product.value = await api.product(options?.id)
+    drawPoster()
+  } catch (err) {
+    error.value = err.message || '商品加载失败'
+  }
 })
 
 onShareAppMessage(() => ({
@@ -110,9 +118,10 @@ onShareAppMessage(() => ({
 
 <template>
   <view class="page-pad poster-page">
-    <view class="eyebrow">SHARE THE GOODNESS</view>
+    <view class="eyebrow">好物分享</view>
     <view class="page-title">分享海报</view>
     <view class="hint">保存后发给邻居，或直接转发商品卡片。</view>
+    <view v-if="error" class="error-line">{{ error }}</view>
     <view class="canvas-wrap glass">
       <canvas canvas-id="posterCanvas" class="poster-canvas" />
     </view>
@@ -127,6 +136,7 @@ onShareAppMessage(() => ({
 .poster-page { padding-top: 34rpx; }
 .page-title { font-family: Georgia, "Songti SC", serif; font-size: 50rpx; }
 .hint { margin-top: 10rpx; color: #7d685e; font-size: 22rpx; }
+.error-line { margin-top: 18rpx; padding: 18rpx 22rpx; border-radius: 22rpx; background: rgba(163,59,47,.12); color: #9f3f32; font-size: 22rpx; }
 .canvas-wrap { margin-top: 26rpx; padding: 14rpx; display: grid; place-items: center; }
 .poster-canvas { width: 600rpx; height: 900rpx; }
 .actions { margin-top: 24rpx; display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; }

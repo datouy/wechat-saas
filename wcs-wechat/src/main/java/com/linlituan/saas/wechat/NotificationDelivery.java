@@ -1,5 +1,9 @@
 package com.linlituan.saas.wechat;
 
+import com.linlituan.saas.tenant.TenantScoped;
+import org.hibernate.annotations.Filter;
+
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -13,7 +17,8 @@ import java.time.Instant;
 @Getter
 @Setter
 @NoArgsConstructor
-public class NotificationDelivery {
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
+public class NotificationDelivery implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -33,7 +38,12 @@ public class NotificationDelivery {
     private String providerMessageId;
     @Column(length = 500)
     private String errorMessage;
+    @Column(length = 120)
+    private String idempotencyKey;
     private Instant sentAt;
+    private Instant nextAttemptAt;
+    @Column(length = 64) private String claimOwner;
+    private Instant claimedAt;
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

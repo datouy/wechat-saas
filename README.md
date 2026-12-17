@@ -2,18 +2,230 @@
 
 [![CI](https://github.com/datouy/wechat-saas/actions/workflows/ci.yml/badge.svg)](https://github.com/datouy/wechat-saas/actions/workflows/ci.yml)
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.3-6DB33F?logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5-6DB33F?logo=springboot)
 ![Vue](https://img.shields.io/badge/Vue-3-42B883?logo=vuedotjs&logoColor=white)
 ![uni-app](https://img.shields.io/badge/uni--app-微信小程序-07C160)
 ![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue)
 
-**面向社区团购、门店自提和小程序会员经营的 Spring Boot + Vue 3 多租户 SaaS。**<br>
-商品、订单、微信支付、核销履约、会员营销和经营分析，一套系统完成。
+> 面向社区团购、门店零售和本地生活商户的多租户电商 SaaS。
 
-## 一键体验
+邻里团将平台管理、商户后台、会员端和微信交易能力放在同一套系统里。平台负责开通和治理商户；商户经营商品、订单、会员、营销和履约；顾客通过微信小程序或 H5 浏览商品、下单支付、到店自提、收货和申请售后。
 
-只需要 Docker 和 Docker Compose v2。演示环境不依赖 MinIO、Caddy、公网域名或外部账号，启动后自动执行数据库迁移并生成商品、会员、订单和营销样例数据。演示密码由脚本随机生成并写入已被 Git 忽略的 `.env.demo`。
+适用场景包括社区团购、社区零售、门店自提、团长分销、会员复购和多租户 SaaS 交付。
+
+## 项目概览
+
+| 角色 | 使用入口 | 主要工作 |
+| --- | --- | --- |
+| 平台管理员 | 管理台 | 创建、启停和配置商户，管理租户套餐与配额 |
+| 商户负责人 | 管理台 | 经营商品、订单、会员、营销、门店、财务和员工 |
+| 店员与履约人员 | 管理台或扫码工作台 | 处理订单、发货、自提核销、售后和客服 |
+| 会员与顾客 | 微信小程序、H5 | 浏览商品、下单支付、参与活动、查看订单和售后 |
+
+### 从开店到复购
+
+~~~mermaid
+flowchart LR
+    A[平台开通商户] --> B[商户配置门店与员工]
+    B --> C[发布商品和营销活动]
+    C --> D[顾客浏览、加购、下单]
+    D --> E[微信支付]
+    E --> F[配送或到店自提]
+    F --> G[评价、售后、复购]
+    G --> H[会员增长与经营分析]
+~~~
+
+## 功能总览
+
+| 模块 | 商户可以使用什么 | 会员可以获得什么 |
+| --- | --- | --- |
+| 平台与租户 | 商户开通、停用、套餐配额、平台账号、租户级微信配置 | 独立品牌与商户数据 |
+| 门店与权限 | 多门店、仓库、门店库存、员工账号、角色权限、数据范围、审计 | 门店与自提点选择、配送服务 |
+| 商品中心 | 多级分类、SKU、图片、规格、售价、库存、上下架、搜索和排序 | 商品详情、多规格选择、收藏、热榜和推荐 |
+| 交易订单 | 购物车、优惠券、满减、会员折扣、订单、退款、导出和批量发货 | 下单、微信支付、查看物流和退款进度 |
+| 履约售后 | 快递、电子面单、自提核销、扫码工作台、售后、换货、发票和客服 | 快递轨迹、自提码、退货寄回、换货、发票和评价 |
+| 会员运营 | 等级、积分、积分商城、标签、人群圈选、站内信、短信和订阅消息 | 成长等级、积分兑换、优惠券、消息和专属权益 |
+| 营销增长 | 团购、秒杀、预售、砍价、满减、榜单和精准营销 | 拼团、邀请、限时活动、优惠和分享海报 |
+| 店铺与内容 | 首页 Banner、专题页、内容种草、商品关联和可视化装修 | 品牌首页、专题页、种草内容和商品跳转 |
+| 社区与服务 | 社区、自提点、团长、佣金、预约、问卷和客服会话 | 预约服务、问卷反馈、团长钱包和在线咨询 |
+| 微信能力 | 小程序登录、JSAPI 支付、退款、订阅消息和支付账单 | 微信登录、支付、消息提醒和退款结果 |
+| 财务经营 | 支付对账、官方账单比对、佣金提现、转化漏斗和活动 ROI | 清楚查看订单、退款和消费记录 |
+| 安全治理 | 风控规则、敏感配置加密、隐私授权、审计日志和租户隔离 | 隐私授权、撤回和账户安全 |
+
+## 核心功能
+
+### 1. 多租户平台管理
+
+- 平台管理员可以创建商户，并为商户设置负责人账号。
+- 每个租户独立维护商品、订单、会员、员工、门店、微信配置和经营数据。
+- 租户套餐可以限制会员数、商品数、员工数、门店数和素材空间。
+- 平台可以停用或恢复租户，系统会在请求时校验租户状态和有效期。
+- 商户敏感配置加密保存，接口从登录令牌识别租户，不能通过前端参数切换租户。
+
+### 2. 商品、门店与库存
+
+- 商品支持多级分类、主图、轮播图、图文详情、单位、简介和上下架状态。
+- 一个商品可以包含多个规格，每个 SKU 独立维护编码、价格、原价、库存、销量和图片。
+- 管理台支持关键词、分类、在售状态、低库存、销量和价格筛选。
+- 会员端支持分类浏览、搜索、销量/价格/最新排序和分页加载。
+- 支持门店、仓库和仓库 SKU 库存；员工可绑定数据门店，避免跨店查看和操作订单。
+- 订单会记录履约门店和仓库，取消、退款和库存调整都会更新库存记录。
+
+### 3. 交易、支付与履约
+
+- 会员可以跨 SKU 加购，选择地址、配送或自提方式后提交订单。
+- 结算支持优惠券、满减、活动价、会员等级折扣和包邮规则，并保存订单优惠快照。
+- 支持 Mock 支付和真实微信 JSAPI 支付，支付与退款回调具备幂等处理。
+- 支付成功后才处理积分、销量、优惠券和消息通知，重复回调不会重复记账。
+- 支持订单取消、超时关闭、部分退款、全额退款、批量发货和 CSV 导出。
+- 配送订单可以记录物流公司和单号；电子面单可回写物流信息并同步轨迹。
+- 自提订单支付后生成核销码和二维码；店员可在扫码工作台完成核销，重复核销会被拦截。
+
+### 4. 售后、发票与客服
+
+- 售后支持仅退款、退货退款、换货和投诉建议。
+- 退货退款包含审核、寄回、商家收货和退款处理；换货包含寄回和重新发货。
+- 售后默认带 SLA 计时，超时未处理会进入预警。
+- 会员可以提交电子发票申请，商户录入发票号码和下载地址后回传。
+- 已完成订单可以评价商品，商户可以审核和回复评价。
+- 在线客服保存完整会话，商户在管理台集中回复，会员在移动端查看消息。
+- 会员还支持收藏商品、查看物流轨迹和生成商品分享海报。
+
+### 5. 会员与精准营销
+
+- 会员等级根据累计消费和订单数升级，可配置折扣、积分倍率、包邮和权益说明。
+- 积分支持获得、扣减和流水；积分商城可以配置商品、库存和兑换状态。
+- 会员标签支持创建、批量替换和筛选。
+- 可以按全部会员、会员等级、会员标签和复购会员圈选营销人群。
+- 营销消息可以由站内信、微信订阅消息和短信投递，并附带优惠券。
+- 订单支付、退款和营销群发会自动生成消息记录，会员端显示未读数。
+
+### 6. 营销活动与社区增长
+
+- 拼团支持活动、SKU、邀请码、团长开团、好友参团和成团人数。
+- 团购只统计已支付订单；超时未成团会关闭未支付订单并处理已支付退款。
+- 秒杀支持 Redis 原子预扣、限购、请求队列、数据库恢复和库存回补。
+- 预售、砍价和满减支持活动时间、活动价或优惠金额、库存和每人限购。
+- 榜单支持商品成交、团长佣金、会员消费和社区成交四类排行。
+- 移动端提供今日热榜和个性化推荐，推荐会排除已购商品。
+- 社区模块可以维护社区、自提点、团长、佣金和提现审核。
+- 预约模块可以配置服务时段和名额；问卷模块支持管理端发布和会员提交。
+
+### 7. 店铺装修与内容运营
+
+- 首页 Banner 支持图片、跳转、排序和启停。
+- 专题页支持首屏、图片、商品、图文和公告区块，可排序并进行手机端预览。
+- 内容种草支持封面、摘要、富文本和关联商品。
+- 移动端首页、专题页和内容详情会读取当前租户的装修数据。
+- 商品、活动、专题和内容可以互相跳转，形成从浏览到下单的完整链路。
+
+### 8. 微信小程序能力
+
+- 支持微信登录，并可根据租户配置使用 Mock 登录进行本地演示。
+- 支持真实微信支付、主动查询支付结果，以及支付和退款回调。
+- 支持会员订阅消息、营销消息、站内信和短信统一投递。
+- 可以导入微信支付官方交易账单，与本地支付流水逐单比对。
+- 微信 AppID、AppSecret、商户号、APIv3 密钥和证书按租户独立配置。
+- 详细配置见 [微信与小程序接入](docs/wechat.md)。
+
+### 9. 财务、经营分析与治理
+
+- 支付流水按订单支付和退款事件记账，汇总收款、退款和净入账。
+- 对账页面可以查看应收、实收、退款和差异，并比对微信官方账单。
+- 团长佣金支持待结算、可提现、冻结和已提现状态，提现需要审核。
+- 经营分析展示浏览、加购、下单、支付漏斗，以及复购率、成交会员和净成交额。
+- 活动 ROI 覆盖秒杀、预售、砍价和满减。
+- 风控规则覆盖优惠券领取、砍价助力、积分兑换、退款和秒杀下单。
+- 隐私授权记录政策版本、授权范围和终端信息，商户可以查询授权历史。
+- 员工账号、角色权限、数据门店和审计日志共同控制后台访问。
+
+## 管理台功能导览
+
+| 页面 | 地址 | 功能 |
+| --- | --- | --- |
+| 今日看板 | <code>/dashboard</code> | 今日订单、营业额、会员和经营概览 |
+| 平台租户 | <code>/platform/tenants</code> | 商户创建、启停、套餐和配额 |
+| 商品与分类 | <code>/products</code>、<code>/categories</code> | 商品、SKU、分类、库存和上下架 |
+| 订单 | <code>/orders</code> | 订单详情、支付、发货、退款、导出和核销 |
+| 履约与售后 | <code>/operations</code> | 运费、物流、售后、客服、评价和发票 |
+| 扫码核销 | <code>/staff-verify</code> | 摄像头扫码和手工核销 |
+| 会员与营销 | <code>/members</code>、<code>/membership</code> | 会员、等级、积分、标签和定向营销 |
+| 活动运营 | <code>/marketing</code>、<code>/group-buys</code> | 秒杀、预售、砍价、满减和拼团 |
+| 店铺装修 | <code>/storefront</code> | Banner、专题页和内容种草 |
+| 社区服务 | <code>/community</code>、<code>/appointments</code>、<code>/forms</code> | 社区、团长、预约和问卷 |
+| 榜单 | <code>/rankings</code> | 四类榜单配置和实时预览 |
+| 多门店 | <code>/stores</code> | 门店、仓库、库存和套餐用量 |
+| 微信能力 | <code>/wechat</code> | 小程序和微信支付配置 |
+| 消息中心 | <code>/notifications</code> | 站内信、微信和短信投递记录 |
+| 财务结算 | <code>/finance</code> | 对账、官方账单、佣金和提现 |
+| 经营分析 | <code>/analytics</code> | 转化漏斗、复购和活动 ROI |
+| 风控隐私 | <code>/governance</code> | 风险事件、规则和授权记录 |
+| 员工与审计 | <code>/users</code>、<code>/audit</code> | 员工、权限覆盖和操作日志 |
+
+## 小程序与 H5 功能导览
+
+| 场景 | 页面 |
+| --- | --- |
+| 逛店 | 首页、社区好物、商品详情、专题页、邻里内容、今日热榜、为你推荐 |
+| 下单 | 购物车、确认订单、收货地址、优惠券、微信支付 |
+| 履约 | 我的订单、物流轨迹、自提码、电子发票、售后与退货物流 |
+| 会员 | 会员中心、积分商城、限时活动、收藏、商品评价、消息中心 |
+| 互动 | 社区团购、预约服务、问卷反馈、在线客服、分享海报 |
+| 团长 | 团长钱包、佣金记录和提现申请 |
+
+## 技术架构
+
+### 后端模块
+
+| 模块 | 职责 |
+| --- | --- |
+| <code>wcs-admin</code> | Spring Boot 启动入口、系统配置、迁移、种子数据和看板 |
+| <code>wcs-common</code> | 公共响应、异常、分页和校验模型 |
+| <code>wcs-framework</code> | JWT、安全过滤链、租户访问控制和敏感配置加密 |
+| <code>wcs-system</code> | 租户、员工、会员、权限、审计和微信配置 |
+| <code>wcs-commerce</code> | 商品、库存、购物车、订单、支付、营销、财务和售后 |
+| <code>wcs-engagement</code> | 团购、社区、团长、预约、问卷和榜单 |
+| <code>wcs-wechat</code> | 微信登录、支付、退款、订阅消息、通知和对账 |
+| <code>wcs-ui</code> | Vue 3 管理台 |
+| <code>wcs-mobile</code> | uni-app 会员端，支持 H5 和微信小程序 |
+| <code>sql</code> | 数据库初始化与版本迁移 |
+| <code>deploy</code> | Caddy 反向代理和 HTTPS 配置 |
+
+### 技术栈
+
+| 层级 | 技术 |
+| --- | --- |
+| 后端 | Java 21、Spring Boot 3.5、Spring Security、Spring Data JPA、Flyway |
+| 数据 | MySQL 8.4、Redis 7、Hibernate |
+| 管理台 | Vue 3、Vite、TypeScript、Element Plus、Pinia |
+| 会员端 | uni-app、Vue 3、微信小程序、H5 |
+| 文件与部署 | MinIO、Docker Compose、Caddy |
+| 外部能力 | 微信登录、微信支付、订阅消息、快递查询与电子面单、HTTP 短信网关 |
+
+### 关键可靠性设计
+
+| 能力 | 实现方式 |
+| --- | --- |
+| 租户隔离 | 从 JWT 获取租户，服务层按租户查询和写入 |
+| 支付幂等 | 状态机、幂等键和微信签名回调统一处理 |
+| 库存并发 | 事务、条件更新和库存流水 |
+| 秒杀削峰 | Redis Lua、Redis Stream、数据库队列和补偿任务 |
+| 异步通知 | Outbox、投递状态和失败重试 |
+| 敏感配置 | AES-GCM 加密租户微信密钥和证书 |
+| 权限控制 | 角色、权限目录、门店数据范围和负责人保护 |
+| 可观测性 | Actuator 健康检查、结构化日志和 Prometheus 指标 |
+
+## 快速体验
+
+### 环境要求
+
+- Docker
+- Docker Compose v2
+
+演示环境会自动执行数据库迁移，并生成示例商品、会员、订单和营销数据。
+
+### Linux 与 macOS
 
 ~~~bash
 git clone https://github.com/datouy/wechat-saas.git
@@ -22,638 +234,230 @@ chmod +x scripts/start-demo.sh
 ./scripts/start-demo.sh
 ~~~
 
-PowerShell 使用 `./scripts/start-demo.ps1`。脚本只在首次运行时生成密码；再次执行会复用 `.env.demo`，避免演示数据与登录密码不一致。
+### Windows PowerShell
 
-首次构建完成并等待健康检查通过后，访问：
-
-| 入口 | 地址 | 登录说明 |
-| --- | --- | --- |
-| 管理台 | <http://127.0.0.1:15173> | 租户 `t-default`，用户名 `admin`，密码由启动脚本输出 |
-| 移动端 H5 | <http://127.0.0.1:15174> | 与本地演示后台共用会员数据 |
-| 平台管理 | <http://127.0.0.1:15173> | 租户 `t-platform`，用户名 `platform`，密码由启动脚本输出 |
-| 后端 API | <http://127.0.0.1:18080> | 健康检查 <http://127.0.0.1:18080/actuator/health/readiness> |
-
-演示环境默认使用 Mock 微信登录、Mock 支付、本地素材存储和 Mock 物流/短信，服务只绑定 `127.0.0.1`。停止环境使用 `docker compose --env-file .env.demo -f docker-compose.demo.yml down`；恢复初始数据时再加 `-v` 并删除 `.env.demo`。
-
-> 当前不提供公网在线 Demo。上述 Docker 演示环境与仓库源码一致，可在本机完整复现下单、支付、核销和经营分析流程。
-
-## 适合谁使用
-
-- **社区团购和本地生活商户**：管理商品、订单、自提、配送、会员复购和售后。
-- **微信小程序开发团队**：复用多租户、登录、支付、退款、订阅消息和移动端能力。
-- **SaaS 软件商与交付团队**：以模块化后端、管理台和小程序代码作为客户项目底座。
-- **独立开发者**：学习完整的 Spring Boot + Vue 3 + uni-app 多租户交易系统。
-
-## 核心场景
-
-- **商品与库存**：多级分类、SKU、仓库库存、上下架、搜索、库存调整和低库存筛选。
-- **交易与履约**：购物车、订单、优惠券、Mock/真实微信支付、退款、发货、自提核销和售后。
-- **会员与增长**：会员等级、积分、标签、精准营销、拼团、榜单、推荐和秒杀。
-- **经营与治理**：多门店 RBAC、租户套餐、审计、风控、隐私授权、通知中心、对账和经营分析。
-
-## 技术架构
-
-| 目录 | 作用 |
-| --- | --- |
-| wcs-admin/ | Spring Boot 启动入口、生产首启、开发种子数据、仪表盘 |
-| wcs-common/ | 统一响应、异常处理和分页模型 |
-| wcs-framework/ | JWT、安全过滤链、租户访问控制和敏感配置加密 |
-| wcs-system/ | 租户、员工账号、会员、审计、租户级微信配置 |
-| wcs-commerce/ | 商品、库存、购物车、订单、优惠券、支付端口、售后 |
-| wcs-engagement/ | 团购、问卷、预约、社区、自提点、配送和佣金 |
-| wcs-wechat/ | 微信登录、订阅消息、JSAPI 支付、退款回调和 Outbox |
-| wcs-ui/ | Vue 3 + Vite + TypeScript 管理台 |
-| wcs-mobile/ | uni-app + Vue 3，支持 H5 和微信小程序 |
-| deploy/Caddyfile | 域名、自动 TLS、管理台和移动端 H5 反向代理 |
-| sql/ | 唯一一份完整数据库初始化脚本，打包时映射到后端 `classpath:db/migration` |
-
-后端使用 Java 21、Spring Boot 3.3、MySQL 8、Redis、Flyway 和 Hibernate；前端使用 Vue 3、Vite、Element Plus 与 uni-app。生产部署使用 Docker Compose 和 Caddy，敏感租户配置使用 AES-GCM 加密，交易与外部回调使用幂等状态机和 Outbox。
-
-## 文档导航
-
-- [生产部署](#生产部署)
-- [真实微信支付](#真实微信支付)
-- [微信小程序](#微信小程序)
-- [本地开发](#本地开发)
-- [账号与安全](#账号与安全)
-- [运维](#运维)
-- [验证与测试](#验证)
-
-## 商品运营与增长
-
-### 商品中心
-
-- 多级商品分类支持上下级、排序、图片、启用状态和循环层级校验。
-- 商品支持主图、轮播图、图文详情、单位、简介和上下架状态。
-- 每个商品拥有独立规格和 SKU；SKU 分别维护编码、售价、原价、库存、销量、图片和启用状态。
-- 购物车和订单行都会记录 SKU，同商品不同规格可以同时在购物车中。
-- 旧商品通过 Flyway 自动生成默认 SKU，不需要手工补数据。
-- 管理台支持服务端关键词搜索、分类筛选、在售/低库存筛选、销量和价格排序、服务端分页。
-- 移动端支持搜索、分类切换、销量/价格/最新排序和分页加载。
-
-分类管理入口：`/categories`。商品中心入口：`/products`。
-
-### 搜索索引
-
-- H2 和开发环境使用 `search_text` 模糊搜索。
-- 商品关键词搜索使用数据库兼容的 `LIKE` 查询，初始化脚本可同时用于 MySQL 和测试数据库。
-- 商品列表同时建立了租户、分类、上下架、价格、销量和创建时间组合索引。
-
-### 拼团团次
-
-- 拼团活动绑定商品和具体 SKU。
-- 每个团长可以开启独立团次，生成唯一邀请码。
-- 好友通过邀请码或团次 ID 参团，同一活动每人限参与一个团次、限购一单。
-- 团次只统计已支付订单；达到成团人数后才变为 `SUCCESS`。
-- 团次超时仍未成团时自动标记 `FAILED`，未支付订单自动取消，已支付订单自动发起退款。
-- 团次支付、退款与订单生命周期使用同一幂等状态机。
-
-### 行为、热榜与推荐
-
-- 记录 `VIEW`、`CART_ADD`、`PURCHASE`、`REPURCHASE` 行为事件。
-- 行为按租户、商品、日期聚合为浏览量、加购量、购买量、复购量和成交额。
-- 热度分数综合浏览量、加购量、购买量和复购量。
-- 移动端“今日热榜”使用热度分数；“为你推荐”优先选择会员近期浏览分类中的在售商品，并排除已经购买的商品。
-
-会员接口：
-
-- `GET /api/member/discovery/hot?days=7&limit=10`
-- `GET /api/member/discovery/recommendations?limit=10`
-
-### 榜单
-
-支持四类榜单：
-
-- `PRODUCT`：商品成交榜。
-- `LEADER`：团长佣金榜。
-- `MEMBER`：会员消费榜。
-- `COMMUNITY`：社区成交榜。
-
-榜单支持 1–3650 天时间窗口、标题、展示数量和开放/关闭状态。管理台入口为 `/rankings`，可实时预览。会员通过 `GET /api/member/rankings?type=PRODUCT&days=7` 查看。
-
-### 履约、售后与发票
-
-- 运费模板支持默认运费、包邮门槛、省/市区域计价、默认模板和启停；送货上门订单下单时自动计算运费，自提订单免运费。
-- 发货会写入物流轨迹，管理员可继续补录节点；会员可在订单页查看完整轨迹。
-- 自提订单支付后生成核销码和二维码，管理员核销后订单直接完成，重复核销会被拦截。
-- 订单支持选择多笔待发货订单批量录入物流单号，并按当前筛选条件导出 UTF-8 CSV。
-- 售后支持仅退款、退货退款和投诉建议，默认 48 小时 SLA；超时申请会标记预警。
-- 退货退款审核通过后，会员可填写退货物流，商家确认收货后再执行退款。
-- 会员可申请电子发票，负责人录入发票号码与下载地址后，会员可获取下载链接。
-- 在线客服保存会员与商家的完整会话，管理台可按会话回复，移动端每 8 秒自动刷新。
-- 商品评价只允许已完成订单的对应订单行提交，支持评分、内容、图片、商家审核和回复。
-- 会员可收藏商品；商品详情支持生成并保存分享海报。
-
-### 会员与精准营销
-
-- 会员等级按累计消费与订单数自动升级，可配置结算折扣、积分倍率、包邮和权益文案。
-- 等级折扣在活动价、优惠券和满减之后进入结算，订单会保存会员等级、折扣金额和包邮结果快照。
-- 会员标签支持创建、批量替换和按标签圈选。
-- 积分商城支持商品上下架、库存、积分扣减、库存扣减和兑换流水；会员端可直接兑换。
-- 精准营销支持全部会员、会员等级、会员标签和复购会员四类人群，可发送站内消息并附带优惠券。
-
-### 店铺装修与内容
-
-- 首页 Banner 支持图片、跳转、排序和启停；移动端首页自动轮播展示。
-- 专题页使用稳定 slug 和 JSON 区块，支持草稿、发布与下线；移动端可按 slug 访问。
-- 内容种草支持封面、摘要、安全清洗后的富文本和关联商品，会员可从内容页直接进入商品详情。
-
-### 营销活动
-
-- 限时活动支持秒杀、预售和砍价，绑定具体商品与 SKU，配置活动价、库存、每人限购、起止时间和营销成本。
-- 活动库存和每人限购由服务端校验；订单取消或全额退款后自动释放已占用的活动库存。
-- 砍价活动支持发起和邀请邻居帮砍，当前价格受最低价配置约束。
-- 满减规则支持时间窗、门槛和优惠金额；下单时自动选择当前命中规则中优惠最大的一条。
-- 活动类型、商品 SKU、时间窗和金额均执行服务端校验。
-
-### 财务与经营分析
-
-- 支付流水按订单支付与退款事件记账，按日期和渠道汇总收款、退款与净入账。
-- 对账汇总会对比订单应计和本地支付流水，输出收款、退款和净额差异。
-- 团长佣金支持待结算、可提现、冻结和已提现余额；提现申请经过负责人审核后才能标记打款。
-- 经营分析支持浏览、加购、下单、支付四段漏斗，以及复购率、成交会员和净成交额。
-- 活动 ROI 同时覆盖秒杀、预售、砍价和满减；满减成本按实际优惠金额统计。
-- 未支付订单不会计入成交额或 ROI。
-
-### 管理台与移动端入口
-
-管理台新增页面：
-
-- `/operations`：运费模板、物流轨迹、自提核销、售后、客服、评价和电子发票。
-- `/membership`：会员等级、标签、积分商城和精准营销。
-- `/storefront`：首页 Banner、专题页和内容种草。
-- `/marketing`：秒杀、预售、砍价和满减。
-- `/finance`：支付对账、团长佣金和提现审核。
-- `/analytics`：转化漏斗、复购率和活动 ROI。
-
-移动端新增会员中心、积分商城、限时活动、收藏、评价、在线客服、电子发票、团长钱包、专题页、内容详情、分享海报和售后退货物流页面。
-
-## 生产增强能力
-
-### 秒杀与消息队列
-
-- 秒杀活动库存和会员限购通过 Redis Lua 原子预扣，请求写入 Redis Stream，同时持久化到数据库队列。
-- 订单消费者使用数据库幂等键创建订单；Redis 消息丢失、应用重启或消费失败时，后台任务会从数据库队列恢复。
-- 普通 `/api/member/orders` 下单不能绕过秒杀队列享受秒杀价，必须通过 `/api/member/seckill/{activityId}/orders` 排队。
-- 取消和全额退款会同步回补活动库存和会员限购额度。
-
-### 对象存储与可视化装修
-
-- 素材支持本地目录或 MinIO 对象存储，默认生产 Compose 使用 MinIO，开发测试使用本地目录。
-- 图片和 PDF 上传后记录租户、MIME、大小、提供方和访问地址，租户素材总量受套餐配额限制。
-- 专题页提供首屏、图片、商品、图文和公告区块的可视化编辑、排序、删除和手机端实时预览。
-
-### 物流与扫码核销
-
-- 开发演示可使用 `mock` 物流适配器；生产严格门禁要求切换 `kuaidi100` 并配置实时轨迹查询和电子面单凭据。
-- 电子面单创建成功会直接写入订单物流公司和单号并进入配送中；轨迹同步按节点时间去重。
-- 管理台新增 `/staff-verify` 扫码工作台，支持手机后置相机识别二维码和手工输入自提码。
-
-### 多门店、RBAC 与套餐配额
-
-- 管理台新增 `/stores`，维护门店、仓库和仓库 SKU 库存；订单会记录默认门店和仓库。
-- 员工可绑定数据门店，绑定后订单列表、导出和订单操作只允许访问本门店数据。
-- 权限目录覆盖商品、订单、履约、核销、会员、营销、装修、社区、财务、分析、员工、审计、设置、微信和门店。
-- 员工可覆盖角色默认权限；负责人始终拥有全部权限。
-- 租户套餐支持会员、商品、员工、门店和素材空间配额，平台可单独调整每个租户的上限。
-
-### 统一消息中心
-
-- 站内信、微信订阅消息和短信统一写入消息记录，每个渠道独立记录待发送、成功、失败或终止状态。
-- 投递任务支持失败重试；微信使用租户订阅模板，短信通过可配置 HTTP 网关发送，默认提供 Mock。
-- 营销群发和订单支付/退款会自动写入站内消息；会员端新增消息中心和未读状态。
-
-### 隐私、风控、换货与官方账单
-
-- 会员隐私授权记录政策版本、授权范围、授权/撤回时间、IP 和终端信息，管理台可审计。
-- 优惠券领取、砍价助力、积分兑换、退款和秒杀请求具备 Redis 频率风控，命中规则会写入风险事件。
-- 售后支持换货：会员寄回商品、商家确认收货、商家重新寄出换货物流并展示新物流单号。
-- 支付对账支持下载微信支付官方交易账单 CSV、解析交易状态和金额，并与本地支付时间窗逐单比较，输出缺失订单和金额差异。
-
-### 新增管理台入口
-
-- `/stores`：门店、仓库、仓库库存和租户套餐用量。
-- `/notifications`：站内信、微信和短信消息及投递队列。
-- `/governance`：风控事件、风控规则和隐私授权记录。
-- `/staff-verify`：店员扫码核销端。
-
-### 生产配置补充
-
-`docker-compose.yml` 已加入 MinIO 服务。生产 `.env` 至少补充：
-
-```dotenv
-APP_PUBLIC_URL=https://你的域名
-APP_STORAGE_PROVIDER=minio
-MINIO_ROOT_USER=使用独立用户名
-MINIO_ROOT_PASSWORD=使用长随机密码
-MINIO_BUCKET=wechat-saas-assets
-
-APP_LOGISTICS_PROVIDER=kuaidi100
-APP_LOGISTICS_KUAIDI100_CUSTOMER=真实客户号
-APP_LOGISTICS_KUAIDI100_KEY=真实查询密钥
-APP_LOGISTICS_WAYBILL_PARTNER_ID=真实电子面单合作方ID
-APP_LOGISTICS_WAYBILL_PARTNER_KEY=真实电子面单密钥
-APP_LOGISTICS_WAYBILL_TEMPLATE_ID=真实面单模板ID
-
-APP_SMS_PROVIDER=http
-APP_SMS_HTTP_ENDPOINT=https://真实短信网关地址
-APP_SMS_HTTP_TOKEN=真实短信网关令牌
-APP_SMS_HTTP_SIGN_NAME=邻里团
-```
-
-生产环境不再默认使用 Mock。物流、电子面单和短信凭据缺失时，严格门禁会阻止生产启动。
-
-## 生产上线门禁
-
-仓库把“可演示”和“可生产”拆成两条路径。`prod` Profile 默认启用严格门禁，出现以下任一情况会拒绝启动：
-
-- 演示种子数据仍被启用，或 JWT、配置加密、数据库仍使用短密钥、示例值或默认密码。
-- CORS 使用通配符，对象存储公开地址不是 HTTPS。
-- 微信登录仍是 Mock，或真实微信支付总开关未启用。
-- 短信、快递查询或电子面单仍使用 Mock，或生产凭据缺失。
-
-严格门禁只能证明配置没有明显降级，不能代替真实商户联调。正式上线前必须在目标网络完成并留存以下验收记录：
-
-- 真实小程序登录，以及商户号、AppID、APIv3 密钥、商户证书、支付公钥的联调。
-- 支付成功回调从公网进入，重复通知和乱序通知不会重复加积分、扣库存或释放优惠券。
-- 支付成功、关闭、部分退款、全额退款和异常退款的状态查询与通知闭环。
-- 订阅消息模板审核与发送结果、短信签名与模板审核、快递查询与电子面单回传。
-- 退款后库存、积分、优惠券、营销占用和财务台账的核对结果。
-
-运营主体还需在上线前完成隐私政策与授权清单、营销用语和价格展示复核、发票与售后规则、消费者权益说明和小程序类目审核。这些事项需要由实际经营主体确认，代码无法替代。
-
-### 容量与高可用
-
-仓库提供可重复执行的容量测试入口，但不会伪造服务器承载数字。`docker-compose.yml` 是单机试点基线；需要高可用时应把 MySQL、Redis 和对象存储迁到托管或多副本服务，在负载均衡后运行多个无状态 API 实例，并用目标规格机器完成容量测试后再对外承诺 SLA。
-
-- `tests/load/k6-smoke.js`：登录、看板、商品和订单查询的阶梯压测。
-- `tests/load/k6-payment-notify.js`：使用 5 分钟内捕获的真实签名回调做重复通知吞吐测试。
-- 默认阈值要求 HTTP 失败率低于 1%，普通查询 P95 小于 800 ms、P99 小于 1500 ms，回调 P95 小于 500 ms、P99 小于 1000 ms。
-
-只有压测报告记录机器规格、数据库规格、数据集、持续时长、VU 数、订单量、回调 TPS、错误率和延迟后，才能把结果作为容量结论。
-
-## 生产部署
-
-### 1. 准备服务器
-
-- 一台可运行 Docker Engine 和 Docker Compose v2 的 Linux 服务器，建议 2 核 4 GB 内存以上。
-- 一个已经解析到服务器的域名。
-- 防火墙开放 TCP `80`、`443`，以及 UDP `443`。
-- 微信小程序正式环境使用 HTTPS 域名，不要直接使用服务器 IP。
-
-### 2. 配置环境变量
-
-```bash
+~~~powershell
 git clone https://github.com/datouy/wechat-saas.git
 cd wechat-saas
-cp .env.example .env
-```
+./scripts/start-demo.ps1
+~~~
 
-编辑 `.env`，至少修改：
+第一次运行会生成已被 Git 忽略的 <code>.env.demo</code>，其中保存演示管理员和平台管理员密码。再次运行会复用该文件。
 
-```dotenv
-APP_DOMAIN=sass.example.com
-APP_CORS_ALLOWED_ORIGINS=https://sass.example.com
-APP_DEFAULT_TENANT=t-default
+### 访问地址
 
-MYSQL_DATABASE=wechat_saas
-MYSQL_USER=wechat
-MYSQL_PASSWORD=使用长随机密码
-MYSQL_ROOT_PASSWORD=另一个长随机密码
+| 入口 | 地址 | 演示账号 |
+| --- | --- | --- |
+| 商户管理台 | <http://127.0.0.1:15173> | 租户 <code>t-default</code>，账号 <code>admin</code> |
+| 会员 H5 | <http://127.0.0.1:15174> | 与商户管理台共用演示会员数据 |
+| 商户后台 API | <http://127.0.0.1:18080> | 健康检查 <http://127.0.0.1:18080/actuator/health/readiness> |
+| 平台管理 | <http://127.0.0.1:15173> | 租户 <code>t-platform</code>，账号 <code>platform</code> |
 
-APP_JWT_SECRET=至少32字节的随机JWT密钥
-APP_SECURITY_SECRET_ENCRYPTION_KEY=至少32字节的另一个随机密钥
+两个账号的密码由启动脚本输出，也已写入 <code>.env.demo</code>。演示环境使用 Mock 微信登录、Mock 支付、本地素材存储和 Mock 物流/短信，可以完整体验本地下单和履约流程。
 
-APP_BOOTSTRAP_PLATFORM_USERNAME=platform
-APP_BOOTSTRAP_PLATFORM_PASSWORD=至少12位初始平台管理员密码
-APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME=平台管理员
+### 停止与重置
 
-APP_PRODUCTION_STRICT=true
-APP_WECHAT_REAL_PAYMENT_ENABLED=true
-```
+~~~bash
+docker compose --env-file .env.demo -f docker-compose.demo.yml down
+~~~
 
-可用 `openssl rand -base64 48` 分别生成 JWT 密钥和配置加密密钥，数据库密码可独立生成。真实 `.env` 已被 Git 忽略。
+恢复初始演示数据时，删除数据卷和 <code>.env.demo</code> 后重新启动：
 
-### 3. 启动
+~~~bash
+docker compose --env-file .env.demo -f docker-compose.demo.yml down -v
+rm .env.demo
+./scripts/start-demo.sh
+~~~
 
-```bash
-docker compose up -d --build
-docker compose ps
-```
+## 本地开发
 
-首次启动会依次完成：
+| 工具 | 版本要求 |
+| --- | --- |
+| JDK | 21 |
+| Maven | 3.9 或更高 |
+| Node.js | 22.12 或更高 |
+| Docker | 当前稳定版 |
+| Docker Compose | v2 |
 
-1. 启动 MySQL 和 Redis。
-2. Flyway 在空库执行全部迁移。
-3. 生产模式关闭演示种子数据和 Swagger，并执行安全门禁。
-4. 使用 `APP_BOOTSTRAP_PLATFORM_*` 创建首个平台管理员。
-5. Caddy 申请 HTTPS 证书并代理管理台、API 和移动端 H5。
+### 启动开发依赖和后端
 
-访问地址：
+~~~powershell
+Copy-Item .env.example .env
+$env:APP_SEED_ADMIN_PASSWORD = "请替换为至少12位的随机密码"
+$env:APP_SEED_PLATFORM_PASSWORD = "请替换为另一个至少12位的随机密码"
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mysql redis wcs-admin
+~~~
 
-- 管理台：`https://你的域名/`
-- 移动端 H5：`https://你的域名/mobile/`
-- 健康检查：`https://你的域名/api/actuator/health` 不可直接访问；容器内使用 `http://127.0.0.1:8080/actuator/health/readiness`。
+开发模式默认使用本地素材存储、Mock 支付、Mock 物流和 Mock 短信，种子数据只在非生产环境且启用种子时创建。
 
-平台管理员首次登录后应进入“账号安全”修改密码。确认修改成功后，可以从 `.env` 删除 `APP_BOOTSTRAP_PLATFORM_PASSWORD`；系统检测到已有启用中的平台管理员后不会再次执行初始化。
+### 启动管理台
 
-不要在已上线的空库上保持默认初始化密码，也不要重新删除平台管理员后继续使用公开密码启动。
+~~~bash
+cd wcs-ui
+npm ci
+npm run dev
+~~~
 
-### 4. 创建商户
+访问 <http://127.0.0.1:5173>。Vite 会将 <code>/api</code> 代理到本地后端。
 
-1. 使用平台管理员登录管理台。
-2. 打开“租户管理”，创建商户并填写负责人账号和密码。
-3. 商户负责人使用租户标识、用户名和密码登录。
-4. 负责人在“员工账号”中创建 `MANAGER` 或 `FULFILLMENT` 账号。
-5. 每个员工使用独立账号，不共享负责人密码。
+### 启动会员 H5
 
-平台管理员可以停用或关闭租户，商户负责人可以停用员工账号并重置员工密码。系统会阻止负责人停用自己，并阻止租户失去最后一名启用中的负责人。
+~~~bash
+cd wcs-mobile
+npm ci
+npm run dev:h5
+~~~
 
-## 真实微信支付
+访问 <http://127.0.0.1:5174>。
 
-### 全局开关
-
-在服务器 `.env` 中设置：
-
-```dotenv
-APP_WECHAT_REAL_PAYMENT_ENABLED=true
-```
-
-重新创建后端容器：
-
-```bash
-docker compose up -d --force-recreate wcs-admin
-```
-
-### 租户配置
-
-商户负责人进入“微信能力”，填写：
-
-- 小程序 `AppID` 和 `AppSecret`。
-- 微信支付商户号 `MchID`。
-- 32 字节 APIv3 密钥。
-- PKCS#8 商户私钥 PEM。
-- 商户证书序列号。
-- 微信支付公钥 PEM 和公钥 ID。
-- 支付回调地址：`https://你的域名/api/wx/pay/notify`。
-
-关闭租户的“Mock 支付”，打开“允许支付”并保存。任一必填凭据缺失时，真实支付接口会返回配置错误，不会把订单直接标记为已支付。
-
-支付链路：
-
-1. 会员创建订单，订单支付模式按租户配置记录为 `WECHAT` 或 `WECHAT_MOCK`。
-2. 小程序调用 `uni.requestPayment` 完成 JSAPI 支付。
-3. 客户端主动查询支付结果，微信支付回调还会进行幂等确认。
-4. 服务端校验订单金额后才赠送积分、占用优惠券并触发订阅消息。
-
-退款链路：
-
-1. 管理端发起退款后，订单进入“退款处理中”额度。
-2. 微信退款接口返回 `PROCESSING` 时，系统等待异步退款回调。
-3. 回调成功后，系统才恢复库存、回滚销量、扣回积分并返还优惠券。
-4. 退款编号由订单和退款额度确定，外部请求和回调都可安全重试。
-
-退款回调默认由支付回调地址自动替换为 `/api/wx/refund/notify`。如需单独配置，可使用 `APP_WECHAT_REFUND_NOTIFY_URL`。
-
-没有微信商户号和证书时，可以保持租户 Mock 模式用于内部验收。真实支付必须在微信商户平台配置小程序 AppID、支付授权目录、回调域名和 APIv3 公钥，并完成小额实付与退款验收。
+更完整的本地开发说明见 [开发指南](docs/development.md)。
 
 ## 微信小程序
 
-管理台和 H5 已由 Docker Compose 部署。微信小程序代码仍需在本地构建后通过微信开发者工具上传：
+设置生产接口地址和租户标识：
 
-```bash
+~~~bash
 cd wcs-mobile
 cp .env.production.example .env.production
-```
+~~~
 
-修改 `.env.production`：
-
-```dotenv
+~~~dotenv
 VITE_API_BASE=https://你的域名/api
 VITE_BASE=/
 VITE_DEFAULT_TENANT=你的商户租户标识
 VITE_ALLOW_MOCK_LOGIN=false
-```
+~~~
 
-构建并上传：
+构建微信小程序：
 
-```bash
+~~~bash
 npm ci
 npm run build:mp-weixin
-```
+~~~
 
-产物目录：`wcs-mobile/dist/build/mp-weixin`。在微信公众平台把 `https://你的域名` 配置为合法 request 域名，并完成小程序登录与支付权限配置。
+产物目录为 <code>wcs-mobile/dist/build/mp-weixin</code>。使用微信开发者工具打开并上传，同时在微信公众平台配置合法 request 域名、小程序登录和支付权限。
 
-本地若要验证真实微信开发者工具中的登录与订单页，可先启动演示栈，再使用官方 `miniprogram-automator` 冒烟脚本。该脚本需要已登录的微信开发者工具，因此不适合在无界面的 CI Runner 中伪造通过：
+真实微信支付还需要：
 
-```bash
-cd wcs-mobile
-VITE_API_BASE=http://127.0.0.1:18080/api VITE_ALLOW_MOCK_LOGIN=true npm run build:mp-weixin
-WECHAT_DEVTOOLS_CLI="/Applications/wechatwebdevtools.app/Contents/MacOS/cli" npm run e2e:mp-weixin
-```
+- 在服务器环境变量中开启 <code>APP_WECHAT_REAL_PAYMENT_ENABLED=true</code>。
+- 在管理台“微信能力”中配置当前租户的 AppID、AppSecret、商户号、APIv3 密钥和证书。
+- 配置支付回调 <code>https://你的域名/api/wx/pay/notify</code>。
+- 配置或自动生成退款回调 <code>https://你的域名/api/wx/refund/notify</code>。
+- 完成小额支付、重复回调、部分退款和全额退款联调。
 
-Windows 将 `WECHAT_DEVTOOLS_CLI` 指向 `cli.bat` 的绝对路径。真实商户联调时还必须关闭 `VITE_ALLOW_MOCK_LOGIN`，使用微信 `uni.login` 返回的 code 完成同一流程。
+完整步骤见 [微信与小程序接入](docs/wechat.md)。
 
-## 本地开发
+## 生产部署
 
-### MySQL 与 Redis
+生产环境使用 <code>prod</code> Profile、Docker Compose 和 Caddy。Caddy 负责域名、HTTPS、管理台、移动端 H5 和 API 反向代理。
 
-```bash
+~~~bash
+git clone https://github.com/datouy/wechat-saas.git
+cd wechat-saas
 cp .env.example .env
-export APP_SEED_ADMIN_PASSWORD="$(openssl rand -hex 24)"
-export APP_SEED_PLATFORM_PASSWORD="$(openssl rand -hex 24)"
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build mysql redis wcs-admin
-```
+docker compose up -d --build
+docker compose ps
+~~~
 
-开发环境默认数据库连接为：
+部署前至少需要配置：
 
-```text
-jdbc:mysql://127.0.0.1:3308/wechat_saas
-```
+| 配置 | 说明 |
+| --- | --- |
+| <code>APP_DOMAIN</code> | 已解析到服务器的域名 |
+| <code>APP_CORS_ALLOWED_ORIGINS</code> | 管理台和移动端的 HTTPS 来源 |
+| <code>MYSQL_*</code> | 数据库名、普通账号和两组独立强密码 |
+| <code>APP_JWT_SECRET</code> | 至少 32 字节的 JWT 签名密钥 |
+| <code>APP_SECURITY_SECRET_ENCRYPTION_KEY</code> | 至少 32 字节的租户敏感配置加密密钥 |
+| <code>APP_BOOTSTRAP_PLATFORM_*</code> | 空库首启时创建平台管理员 |
+| MinIO 配置 | 生产素材存储账号、密码和 Bucket |
+| 物流与短信配置 | 生产不允许使用 Mock，需要真实服务凭据 |
+| 微信支付开关 | 完成租户支付配置后再开启 |
 
-`application.yml` 默认连接本机 MySQL 8 的 `3308` 端口。开发覆盖文件只把容器 MySQL、Redis 和后端端口绑定到 `127.0.0.1`，并开启演示种子数据；容器内后端仍通过 Compose 服务名连接 MySQL。生产 Compose 不暴露数据库端口。
+访问地址：
 
-### 后端
+- 管理台：<code>https://你的域名/</code>
+- 会员 H5：<code>https://你的域名/mobile/</code>
+- API：<code>https://你的域名/api</code>
 
-开发后端随上面的 Compose 命令启动。需要直接在 IDE 或本机运行 Java 时，先确保 MySQL 8 的 `3308` 和 Redis 的 `6379` 可用，再执行：
+首次启动会执行数据库迁移、创建平台管理员并申请 HTTPS 证书。平台管理员登录后进入“平台租户”创建商户，再把租户标识、负责人账号和密码交给商户。
 
-```bash
-mvn -DskipTests package
-java -jar wcs-admin/target/wcs-admin.jar
-```
+生产模式会拒绝示例密钥、默认密码、演示种子、Mock 登录、Mock 支付、Mock 物流和 Mock 短信等明显不安全的配置。完整环境变量、HTTPS、首启管理员、备份和排障步骤见 [生产部署指南](docs/deployment.md)。
 
-开发种子数据只在非生产模式且 `APP_SEED_ENABLED=true` 时创建。必须显式提供随机演示密码：
+备份和恢复使用 <code>scripts/backup.sh</code>、<code>scripts/restore.sh</code>，会生成 manifest 和逐文件 checksum，并在恢复前自动创建安全备份。后端在 Compose 内网提供 Prometheus 指标，生产日志使用 JSON 并支持 <code>X-Request-Id</code> 关联。
 
-- 商户：`t-default`
-- 商户管理员：`admin`，密码来自 `APP_SEED_ADMIN_PASSWORD`
-- 平台：`t-platform`
-- 平台管理员：`platform`，密码来自 `APP_SEED_PLATFORM_PASSWORD`
+## 测试与验证
 
-两项密码都不得少于 12 位。生产 Compose 将种子数据关闭，且严格门禁会再次拒绝演示种子。
-
-生产 Profile 会关闭这些账号、Swagger 和默认密钥。
-
-### 管理台
-
-```bash
-cd wcs-ui
-npm ci
-npm run dev
-```
-
-地址：`http://127.0.0.1:5173`。开发环境 Vite 将 `/api` 代理到 `http://127.0.0.1:8080`。
-
-### 移动端 H5
-
-```bash
-cd wcs-mobile
-npm ci
-npm run dev:h5
-```
-
-地址：`http://127.0.0.1:5174`。移动端依赖要求 Node.js 22.12 以上。
-
-## 账号与安全
-
-- 租户接口从 JWT 获取租户身份，不信任前端传入的 `tenantId`。
-- 每次请求都会检查租户是否启用、是否到期以及账号是否仍有效。
-- 租户微信 AppSecret、APIv3 密钥、商户私钥和支付公钥使用 AES-GCM 加密存储。
-- 密码使用 BCrypt 哈希。
-- 生产环境必须提供独立的 JWT 密钥和配置加密密钥。
-- 修改配置加密密钥前必须保留旧密钥迁移数据，直接更换会导致租户敏感配置无法解密。
-- MySQL 和 Redis 不向公网暴露，外部流量只进入 Caddy 的 `80/443`。
-
-## 运维
-
-### 健康检查
-
-```bash
-docker compose exec wcs-admin curl -fsS http://127.0.0.1:8080/actuator/health/readiness
-```
-
-`/actuator/health/liveness` 和 `/actuator/health/readiness` 无需登录。未启用 Redis 的本地模式不会因为可选 Redis 不存在而返回 `DOWN`。
-
-### 日志
-
-```bash
-docker compose logs -f --tail=200 wcs-admin
-docker compose logs -f --tail=200 gateway
-```
-
-### 备份
-
-```bash
-set -a
-. ./.env
-set +a
-mkdir -p backups
-docker compose exec -T mysql mysqldump \
-  -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" \
-  --single-transaction --routines --triggers "$MYSQL_DATABASE" \
-  > "backups/wechat-saas-$(date +%Y%m%d-%H%M%S).sql"
-```
-
-### 恢复
-
-先停止写入并备份当前库，再执行：
-
-```bash
-docker compose stop wcs-admin
-docker compose exec -T mysql mysql \
-  -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" \
-  < backups/要恢复的文件.sql
-docker compose start wcs-admin
-```
-
-### 升级
-
-```bash
-git pull
-docker compose build
-docker compose up -d
-docker compose exec wcs-admin curl -fsS http://127.0.0.1:8080/actuator/health/readiness
-```
-
-升级前先备份数据库。SQL 脚本统一放在根目录 `sql/`，当前仅保留完整的 `V1__init.sql` 初始化版本；以后确有结构升级时再新增 `V2__...sql` 等增量脚本。
-
-本次已将早期多版本迁移合并为单一初始化脚本。已经执行过旧版 `V1` 至 `V23` 的本地数据库不能直接复用旧 Flyway 历史；请先备份，再重建数据库。全新环境直接启动即可执行唯一的 `V1__init.sql`。
-
-## 验证
-
-```bash
+~~~bash
 mvn test
 cd wcs-ui && npm ci && npm run check
 cd ../wcs-mobile && npm ci && npm run build:h5 && npm run build:mp-weixin
-cd .. && cp .env.example .env && docker compose config
-```
+~~~
 
-浏览器 E2E 使用真实管理台和真实后端，需先启动演示栈：
+Docker 演示栈运行后，可以进一步验证真实管理台登录、商品与订单查询、自提核销和浏览器流程。
 
-```bash
-cd wcs-ui
-npm ci
-npx playwright install chromium
-E2E_BASE_URL=http://127.0.0.1:15173 E2E_PASSWORD="$DEMO_ADMIN_PASSWORD" npm run e2e
-```
+GitHub Actions 会检查后端测试、前端构建、Shell 脚本、Compose 配置、后端启动、健康检查、平台管理员登录、依赖审查、SBOM 和 Trivy 漏洞扫描。
 
-容量测试需要安装 k6：
+### 已验证范围与未验证边界
 
-```bash
-k6 run -e BASE_URL=http://127.0.0.1:18080 -e ADMIN_PASSWORD="$DEMO_ADMIN_PASSWORD" tests/load/k6-smoke.js
-```
+当前自动化回归覆盖鉴权会话、租户隔离、配额并发、订阅生命周期、通知 Outbox、支付回调幂等、事务可靠性、可观测性和备份恢复脚本。前端管理台类型检查、H5 构建和微信小程序构建也已通过。
 
-重复支付回调测试必须使用刚捕获且签名仍有效的通知，`WECHAT_*` 请求头和原始请求体均来自同一次真实请求：
+以下内容仍需要真实环境或设备联调，不能由 H2、Mock 或编译结果代替：
 
-```bash
-k6 run -e BASE_URL=https://你的域名 \
-  -e NOTIFY_BODY="$NOTIFY_BODY" \
-  -e WECHAT_TIMESTAMP="$WECHAT_TIMESTAMP" \
-  -e WECHAT_NONCE="$WECHAT_NONCE" \
-  -e WECHAT_SIGNATURE="$WECHAT_SIGNATURE" \
-  -e WECHAT_SERIAL="$WECHAT_SERIAL" \
-  tests/load/k6-payment-notify.js
-```
+- 真实微信小程序登录、JSAPI 支付、退款回调和对账。
+- 平台管理员 TOTP 在真实认证器上的注册与恢复流程。
+- 真实订阅消息、短信、快递 100 和电子面单供应商。
+- 生产 MySQL 的 Flyway 升级演练、双实例 Redis 定时锁和故障切换。
+- 生产 MinIO 持久卷的灾难恢复及浏览器端完整业务 E2E。
 
-后端集成测试覆盖：
+## 目录结构
 
-- 管理端、会员端和平台端角色越权。
-- 停用租户和停用账号拦截。
-- 生产空库首启平台管理员。
-- 员工创建、密码修改和自己停用拦截。
-- MySQL/H2 迁移、健康探针公开访问。
-- 下单幂等、优惠券、库存、积分、团购和预约容量。
-- 租户微信密钥加密和 Outbox 消费。
-- 真实支付未配置时拒绝直接确认订单。
-- 管理端不能人工确认真实微信支付订单。
-- 支付和退款通知按验签租户与商户号绑定订单。
-- 重复支付/退款回调不会重复累计积分或恢复库存。
-- 并发下单争抢最后一件库存时只允许一单成功。
-- 异步退款在成功回调后才恢复库存和积分。
-- 多级分类、SKU、图文详情、同商品多 SKU 购物车和服务端搜索。
-- 拼团按已支付人数成团、邀请/参团限制、重复购买拦截和超时自动退款。
-- 浏览、加购、购买、复购行为以及热榜、推荐和商品榜。
-- 会员折扣与包邮结算、收藏、评价、活动库存释放、成交口径和支付对账差异。
-- 秒杀队列、门店数据范围、跨门店仓库迁移拦截、通知中心、隐私授权、换货流程和微信官方账单比对。
+~~~text
+wechat-saas/
+├── wcs-admin/             Spring Boot 启动入口、配置和看板
+├── wcs-common/            公共代码
+├── wcs-framework/         安全、JWT、租户和加密
+├── wcs-system/            租户、账号、会员、审计和微信配置
+├── wcs-commerce/          商品、订单、营销、履约、财务和售后
+├── wcs-engagement/        团购、社区、预约、问卷和榜单
+├── wcs-wechat/            微信登录、支付、通知和对账
+├── wcs-ui/                Vue 3 管理台
+├── wcs-mobile/            uni-app 小程序与 H5
+├── sql/                   数据库迁移
+├── deploy/                Caddy、MinIO 和 systemd 部署配置
+├── scripts/               演示、备份和恢复脚本
+└── tests/                 压测和测试辅助代码
+~~~
 
-GitHub Actions 还会执行 Compose 配置校验、镜像构建、空库首启、健康检查、平台管理员登录冒烟测试和 Playwright 浏览器 E2E。
+## 文档
+
+- [功能说明](#核心功能)
+- [快速体验](#快速体验)
+- [本地开发](docs/development.md)
+- [微信与小程序接入](docs/wechat.md)
+- [生产部署](docs/deployment.md)
 
 ## 常见问题
 
-### 后端启动提示缺少首个平台管理员
+### 管理台打不开
 
-空库首次启动必须设置至少 12 位的 `APP_BOOTSTRAP_PLATFORM_PASSWORD`。如果数据库中已有启用中的 `PLATFORM_ADMIN`，可以删除该变量后重新启动。
+先检查容器状态和健康检查：
 
-### Caddy 没有签发证书
+~~~powershell
+docker compose --env-file .env.demo -f docker-compose.demo.yml ps
+curl.exe http://127.0.0.1:18080/actuator/health/readiness
+~~~
 
-确认域名已经解析到当前服务器，`80/443` 可访问，且 `APP_DOMAIN` 填的是域名而不是 `https://域名`。
+### 登录账号或密码不正确
 
-### 微信支付返回签名失败
+查看启动脚本输出的密码，或读取本机 <code>.env.demo</code>。商户账号为 <code>t-default / admin</code>，平台账号为 <code>t-platform / platform</code>。
 
-检查 APIv3 密钥是否为 32 字节、商户私钥是否为 PKCS#8、商户证书序列号是否正确，以及微信支付公钥 ID 是否与回调请求头 `Wechatpay-Serial` 一致。
+### 支付成功但订单仍显示待支付
 
-### 支付成功但订单仍待支付
+检查微信支付回调是否能从公网访问，并查看后端支付回调日志。真实支付联调步骤见 [微信与小程序接入](docs/wechat.md)。
 
-公开回调地址必须能从微信支付访问。可查看后端日志中的支付回调错误；小程序支付完成后的主动查询也会尝试确认订单。
+### 生产服务启动失败
+
+生产模式启用配置门禁。依次检查 JWT 密钥、配置加密密钥、数据库密码、微信配置、物流、短信、MinIO 和 CORS 是否已替换示例值。排查步骤见 [生产部署指南](docs/deployment.md)。
 
 ## 许可证
 

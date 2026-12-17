@@ -25,15 +25,17 @@ public class WechatPaymentController {
     private final OrderRepository orders;
     private final OrderRefundRepository refunds;
     private final OrderService orderService;
+    private final WechatLatePaymentService latePayments;
 
     public WechatPaymentController(WechatPaymentService payments, Environment environment,
                                    OrderRepository orders, OrderRefundRepository refunds,
-                                   OrderService orderService) {
+                                   OrderService orderService, WechatLatePaymentService latePayments) {
         this.payments = payments;
         this.environment = environment;
         this.orders = orders;
         this.refunds = refunds;
         this.orderService = orderService;
+        this.latePayments = latePayments;
     }
 
     @PostMapping("/pay/notify")
@@ -57,7 +59,13 @@ public class WechatPaymentController {
             if (amount != order.getPayAmountCent()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "PAY_AMOUNT", "支付金额与订单不符");
             }
-            orderService.pay(order.getTenantId(), order.getId());
+            if ("CANCELLED".equals(order.getStatus())) {
+                latePayments.compensate(order.getTenantId(), order.getId(), amount);
+            } else if ("PENDING".equals(order.getStatus())) {
+                orderService.pay(order.getTenantId(), order.getId());
+            } else if (order.getPaidAt() == null) {
+                throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "订单状态不允许支付");
+            }
             return Map.of("code", "SUCCESS", "message", "成功");
         } catch (Exception ex) {
             log.warn("WeChat payment notification rejected: {}", ex.getMessage());

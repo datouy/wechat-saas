@@ -3,6 +3,7 @@ package com.linlituan.saas.inventory;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.product.ProductSku;
 import com.linlituan.saas.product.ProductSkuRepository;
+import com.linlituan.saas.product.ProductRepository;
 import com.linlituan.saas.tenant.Store;
 import com.linlituan.saas.tenant.StoreRepository;
 import org.springframework.http.HttpStatus;
@@ -18,16 +19,20 @@ public class StoreManagementService {
     private final WarehouseRepository warehouses;
     private final WarehouseStockRepository stocks;
     private final ProductSkuRepository skus;
+    private final ProductRepository products;
     private final TenantQuotaService quotas;
+    private final WarehouseInventoryService warehouseInventory;
 
     public StoreManagementService(StoreRepository stores, WarehouseRepository warehouses,
-                                  WarehouseStockRepository stocks, ProductSkuRepository skus,
-                                  TenantQuotaService quotas) {
+                                  WarehouseStockRepository stocks, ProductSkuRepository skus, ProductRepository products,
+                                  TenantQuotaService quotas, WarehouseInventoryService warehouseInventory) {
         this.stores = stores;
         this.warehouses = warehouses;
         this.stocks = stocks;
         this.skus = skus;
+        this.products = products;
         this.quotas = quotas;
+        this.warehouseInventory = warehouseInventory;
     }
 
     public List<StoreView> stores(Long tenantId) {
@@ -113,17 +118,11 @@ public class StoreManagementService {
                         request.productId() == null ? skus.findById(request.skuId()).map(ProductSku::getProductId).orElse(-1L)
                                 : request.productId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SKU_NOT_FOUND", "商品规格不存在"));
-        WarehouseStock stock = stocks.findForUpdate(tenantId, warehouse.getId(), sku.getId())
-                .orElseGet(() -> {
-                    WarehouseStock created = new WarehouseStock();
-                    created.setTenantId(tenantId);
-                    created.setWarehouseId(warehouse.getId());
-                    created.setSkuId(sku.getId());
-                    return created;
-                });
-        stock.setStock(request.stock());
-        stock.setLockedStock(Math.min(request.stock(), stock.getLockedStock() == null ? 0 : stock.getLockedStock()));
-        stock = stocks.saveAndFlush(stock);
+        WarehouseStock current = stocks.findByTenantIdAndWarehouseIdAndSkuId(
+                tenantId, warehouseId, sku.getId()).orElse(null);
+        int before = current == null ? 0 : current.getStock();
+        WarehouseStock stock = warehouseInventory.change(tenantId, warehouseId, sku,
+                request.stock() - before, 0, "ADJUST", "warehouse-" + warehouseId, "后台仓库库存盘点");
         return new StockView(stock.getId(), sku.getId(), sku.getSpecName(), stock.getStock(),
                 stock.getLockedStock(), stock.getUpdatedAt());
     }

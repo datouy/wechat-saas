@@ -71,7 +71,7 @@ onMounted(load)
 <template>
   <div class="view-stack">
     <section class="view-head glass-card">
-      <div><p class="eyebrow">CATEGORY TREE</p><h2>商品分类</h2><p>维护多级分类、排序、图片与上下架状态，商品和移动端筛选会同步使用。</p></div>
+      <div><p class="eyebrow">分类管理</p><h2>商品分类</h2><p>维护多级分类、排序、图片与上下架状态，商品和移动端筛选会同步使用。</p></div>
       <button type="button" class="button primary" @click="openCreate(null)">新增一级分类</button>
     </section>
     <div v-if="error" class="form-error">{{ error }}</div>

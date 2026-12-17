@@ -16,6 +16,12 @@ public interface SeckillOrderRequestRepository extends JpaRepository<SeckillOrde
             Long tenantId, Long memberId, String requestNo);
     List<SeckillOrderRequest> findTop100ByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<SeckillOrderRequest> findTop50ByStatusOrderByCreatedAtAsc(String status);
+    @Query("select r from SeckillOrderRequest r where r.status = 'PROCESSING' and r.processingStartedAt < :expired")
+    List<SeckillOrderRequest> findExpiredProcessing(@Param("expired") java.time.Instant expired);
+    List<SeckillOrderRequest> findTop100ByRedisRestoredFalseAndStatusOrderByIdAsc(String status);
+    java.util.Optional<SeckillOrderRequest> findByOrderId(Long orderId);
+    java.util.Optional<SeckillOrderRequest> findByTenantIdAndOrderIdAndActivityId(
+            Long tenantId, Long orderId, Long activityId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from SeckillOrderRequest r where r.id = :id")

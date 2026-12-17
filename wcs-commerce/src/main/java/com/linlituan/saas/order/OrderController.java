@@ -124,8 +124,7 @@ public class OrderController {
             @RequestBody List<OrderDtos.BulkDeliverItem> rows) {
         if (rows != null) rows.stream().map(OrderDtos.BulkDeliverItem::orderId)
                 .filter(java.util.Objects::nonNull).forEach(this::assertScope);
-        return ApiResponse.ok(service.bulkDeliver(TenantContext.require().tenantId(), rows).stream()
-                .map(this::toView).toList());
+        return ApiResponse.ok(toViews(service.bulkDeliver(TenantContext.require().tenantId(), rows)));
     }
 
     @PostMapping("/{id}/pickup-verify")
@@ -169,9 +168,10 @@ public class OrderController {
                             tenantId, storeId, status.toUpperCase(), exportPage);
         }
         List<Order> rows = exportResult.getContent();
+        Map<Long, String> memberNames = memberNames(rows, tenantId);
         StringBuilder csv = new StringBuilder("\uFEFF订单号,客户,状态,商品金额,运费,实付,已退,支付方式,物流公司,物流单号,创建时间\n");
         for (Order row : rows) {
-            String memberName = members.findById(row.getMemberId()).map(Member::getNickname).orElse("");
+            String memberName = memberNames.getOrDefault(row.getMemberId(), "");
             csv.append(csv(row.getOrderNo())).append(',').append(csv(memberName)).append(',')
                     .append(csv(row.getStatus())).append(',').append(row.getGoodsAmountCent()).append(',')
                     .append(row.getShippingFeeCent()).append(',').append(row.getPayAmountCent()).append(',')
@@ -224,12 +224,17 @@ public class OrderController {
 
     private List<OrderDtos.OrderView> toViews(List<Order> rows) {
         if (rows.isEmpty()) return List.of();
-        Map<Long, String> memberNames = members.findByIdInAndTenantId(
-                        rows.stream().map(Order::getMemberId).collect(Collectors.toSet()),
-                        TenantContext.require().tenantId()).stream()
-                .collect(Collectors.toMap(Member::getId, Member::getNickname));
+        Map<Long, String> memberNames = memberNames(rows, TenantContext.require().tenantId());
         return rows.stream().map(order -> toView(order,
                 memberNames.getOrDefault(order.getMemberId(), "未知会员"))).toList();
+    }
+
+    private Map<Long, String> memberNames(List<Order> rows, Long tenantId) {
+        if (rows.isEmpty()) return Map.of();
+        return members.findByIdInAndTenantId(
+                        rows.stream().map(Order::getMemberId).collect(Collectors.toSet()), tenantId).stream()
+                .filter(member -> member.getNickname() != null)
+                .collect(Collectors.toMap(Member::getId, Member::getNickname));
     }
 
     private OrderDtos.OrderView toView(Order order, String memberName) {
@@ -247,7 +252,11 @@ public class OrderController {
 
     private String csv(String value) {
         if (value == null) return "";
-        return "\"" + value.replace("\"", "\"\"") + "\"";
+        String safe = value;
+        if (!safe.isEmpty() && "=+-@\t\r".indexOf(safe.charAt(0)) >= 0) {
+            safe = "'" + safe;
+        }
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private void assertScope(Long orderId) {

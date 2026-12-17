@@ -12,11 +12,14 @@ spring:
     enabled: false
 
 app:
+  scheduling:
+    enabled: false
   tenant:
     default-code: t-default
   jwt:
     secret: test-jwt-secret-with-at-least-thirty-two-bytes
-    expiration-hours: 2
+    access-minutes: 15
+    refresh-days: 7
   security:
     secret-encryption-key: test-secret-encryption-key-with-at-least-32-bytes
   redis:

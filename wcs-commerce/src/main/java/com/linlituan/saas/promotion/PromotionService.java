@@ -5,6 +5,7 @@ import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.order.OrderRepository;
 import com.linlituan.saas.product.ProductSkuRepository;
 import com.linlituan.saas.promotion.seckill.SeckillRedisService;
+import com.linlituan.saas.promotion.seckill.SeckillOrderRequestRepository;
 import com.linlituan.saas.risk.RiskControlService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import java.util.Map;
 
 @Service
 public class PromotionService {
+    private final SeckillOrderRequestRepository seckillRequests;
     private final MarketingActivityRepository activities;
     private final FullReductionRuleRepository reductions;
     private final BargainParticipationRepository participations;
@@ -31,6 +33,7 @@ public class PromotionService {
                             BargainParticipationRepository participations,
                             BargainHelperRepository helpers, OrderRepository orders,
                             ProductSkuRepository skus, SeckillRedisService seckillRedis,
+                            SeckillOrderRequestRepository seckillRequests,
                             ObjectMapper objectMapper, RiskControlService risk) {
         this.activities = activities;
         this.reductions = reductions;
@@ -39,6 +42,7 @@ public class PromotionService {
         this.orders = orders;
         this.skus = skus;
         this.seckillRedis = seckillRedis;
+        this.seckillRequests = seckillRequests;
         this.objectMapper = objectMapper;
         this.risk = risk;
     }
@@ -169,17 +173,22 @@ public class PromotionService {
     }
 
     @Transactional
-    public void release(Long tenantId, String type, Long activityId, int quantity) {
-        release(tenantId, type, activityId, null, quantity);
-    }
-
-    @Transactional
-    public void release(Long tenantId, String type, Long activityId, Long memberId, int quantity) {
+    public void release(Long tenantId, String type, Long activityId, Long memberId, Long orderId, int quantity) {
         if (activityId == null || !("SECKILL".equals(type) || "PRESALE".equals(type))) return;
         activities.findByIdAndTenantId(activityId, tenantId).ifPresent(activity -> {
             activity.setUsedStock(Math.max(0, activity.getUsedStock() - quantity));
             activities.save(activity);
-            seckillRedis.restore(tenantId, activityId, memberId, quantity);
+            if ("SECKILL".equals(type) && orderId != null) {
+                seckillRequests.findByTenantIdAndOrderIdAndActivityId(tenantId, orderId, activityId)
+                        .ifPresent(request -> {
+                            if (request.getRedisRestored()) return;
+                            boolean restored = seckillRedis.restore(tenantId, activityId, request.getMemberId(),
+                                    request.getId(), request.getQuantity());
+                            if (!restored) throw new IllegalStateException("秒杀 Redis 库存回补失败，请重试订单补偿");
+                            request.setRedisRestored(true);
+                            seckillRequests.save(request);
+                        });
+            }
         });
     }
 

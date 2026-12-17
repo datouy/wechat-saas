@@ -6,6 +6,12 @@ import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.security.TenantContext;
 import com.linlituan.saas.inventory.TenantQuotaService;
+import com.linlituan.saas.inventory.Warehouse;
+import com.linlituan.saas.inventory.WarehouseInventoryService;
+import com.linlituan.saas.inventory.WarehouseRepository;
+import com.linlituan.saas.inventory.WarehouseStock;
+import com.linlituan.saas.inventory.WarehouseStockRepository;
+import com.linlituan.saas.inventory.TenantInventoryProvisioning;
 import org.jsoup.Jsoup;
 import org.jsoup.safety.Safelist;
 import org.springframework.http.HttpStatus;
@@ -32,12 +38,19 @@ public class ProductService {
     private final AuditService audit;
     private final ObjectMapper objectMapper;
     private final TenantQuotaService quotas;
+    private final WarehouseRepository warehouses;
+    private final WarehouseStockRepository warehouseStocks;
+    private final WarehouseInventoryService warehouseInventory;
+    private final TenantInventoryProvisioning inventoryProvisioning;
 
     public ProductService(ProductRepository products, ProductCategoryRepository categories,
                           ProductSpecRepository specs, ProductSpecValueRepository specValues,
                           ProductSkuRepository skus, InventoryAdjustmentRepository adjustments,
                           ProductCategoryService categoryService, AuditService audit,
-                          ObjectMapper objectMapper, TenantQuotaService quotas) {
+                          ObjectMapper objectMapper, TenantQuotaService quotas,
+                          WarehouseRepository warehouses, WarehouseStockRepository warehouseStocks,
+                          WarehouseInventoryService warehouseInventory,
+                          TenantInventoryProvisioning inventoryProvisioning) {
         this.products = products;
         this.categories = categories;
         this.specs = specs;
@@ -48,6 +61,10 @@ public class ProductService {
         this.audit = audit;
         this.objectMapper = objectMapper;
         this.quotas = quotas;
+        this.warehouses = warehouses;
+        this.warehouseStocks = warehouseStocks;
+        this.warehouseInventory = warehouseInventory;
+        this.inventoryProvisioning = inventoryProvisioning;
     }
 
     @Transactional
@@ -129,13 +146,11 @@ public class ProductService {
         ProductSku sku = resolveSkuForUpdate(tenantId, productId, request.skuId());
         int delta = request.delta();
         if (delta == 0) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "库存调整数量不能为 0");
+        Warehouse warehouse = defaultWarehouse(tenantId);
         int before = sku.getStock();
-        int after = before + delta;
-        if (after < 0) throw new ApiException(HttpStatus.BAD_REQUEST, "STOCK_INVALID", "调整后库存不能小于 0");
-        sku.setStock(after);
-        skus.save(sku);
-        product.setStock(product.getStock() + delta);
-        products.save(product);
+        WarehouseStock stock = warehouseInventory.change(tenantId, warehouse.getId(), sku,
+                delta, 0, "ADJUST", "product-" + productId, request.reason().trim());
+        int after = sku.getStock();
 
         TenantContext.Context context = TenantContext.require();
         InventoryAdjustment record = new InventoryAdjustment();
@@ -169,13 +184,11 @@ public class ProductService {
                 ? resolveSkuForUpdate(tenantId, product.getId(), null)
                 : skus.findForUpdate(original.getSkuId(), tenantId, product.getId())
                         .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SKU_NOT_FOUND", "SKU 不存在"));
+        Warehouse warehouse = defaultWarehouse(tenantId);
         int before = sku.getStock();
-        int after = before - original.getDelta();
-        if (after < 0) throw new ApiException(HttpStatus.CONFLICT, "STOCK_INVALID", "当前库存不足以撤销这次调整");
-        sku.setStock(after);
-        skus.save(sku);
-        product.setStock(product.getStock() - original.getDelta());
-        products.save(product);
+        warehouseInventory.change(tenantId, warehouse.getId(), sku, -original.getDelta(), 0,
+                "ADJUST_REVERSE", "adjustment-" + adjustmentId, "撤销库存调整");
+        int after = sku.getStock();
         original.setUndoneAt(java.time.Instant.now());
         adjustments.save(original);
 
@@ -307,11 +320,24 @@ public class ProductService {
             sku.setSpecName(values.isEmpty() ? "默认规格" : String.join(" / ", values.values()));
             sku.setPriceCent(request.priceCent());
             sku.setOriginalPriceCent(request.originalPriceCent());
-            sku.setStock(request.stock());
-            if (sku.getId() == null) sku.setSales(0);
+            if (sku.getId() == null) {
+                sku.setSales(0);
+                sku.setStock(0);
+            }
             sku.setImageUrl(trim(request.imageUrl(), 500));
             sku.setEnabled(request.enabled() == null || request.enabled());
             skus.save(sku);
+            // The stock field is a total across warehouses. Only adjust the default
+            // warehouse for this legacy product form; never copy it to every warehouse.
+            boolean hasWarehouseStock = !warehouseStocks.findByTenantIdAndSkuId(
+                    product.getTenantId(), sku.getId()).isEmpty();
+            int currentTotal = sku.getStock();
+            int delta = request.stock() - currentTotal;
+            if (delta != 0 || !hasWarehouseStock) {
+                Warehouse warehouse = defaultWarehouse(product.getTenantId());
+                warehouseInventory.change(product.getTenantId(), warehouse.getId(), sku, delta, 0,
+                        "ADJUST", "product-sku-" + sku.getId(), "商品编辑默认仓库存");
+            }
             kept.add(sku.getId());
         }
         for (ProductSku old : existing.values()) {
@@ -333,6 +359,10 @@ public class ProductService {
         product.setOriginalPriceCent(minOriginal);
         product.setStock(stock);
         product.setSales(sales);
+    }
+
+    private Warehouse defaultWarehouse(Long tenantId) {
+        return inventoryProvisioning.requireDefault(tenantId);
     }
 
     private List<ProductDtos.SpecRequest> normalizeSpecs(List<ProductDtos.SpecRequest> requests) {

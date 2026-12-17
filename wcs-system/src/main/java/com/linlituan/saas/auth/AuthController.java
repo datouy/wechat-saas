@@ -4,6 +4,8 @@ import com.linlituan.saas.common.ApiResponse;
 import com.linlituan.saas.tenant.Tenant;
 import com.linlituan.saas.tenant.TenantRepository;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -23,8 +25,20 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ApiResponse<AuthDtos.LoginResponse> login(@Valid @RequestBody AuthDtos.LoginRequest request) {
-        return ApiResponse.ok(authService.login(request));
+    public ApiResponse<AuthDtos.LoginResponse> login(@Valid @RequestBody AuthDtos.LoginRequest request,
+                                                     HttpServletRequest servletRequest) {
+        return ApiResponse.ok(authService.login(request, servletRequest.getRemoteAddr()));
+    }
+
+    @PostMapping("/refresh")
+    public ApiResponse<AuthDtos.RefreshResponse> refresh(@Valid @RequestBody AuthDtos.RefreshRequest request) {
+        return ApiResponse.ok(authService.refresh(request.refreshToken()));
+    }
+
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout(@RequestBody(required = false) AuthDtos.LogoutRequest request) {
+        authService.logout(request == null ? null : request.refreshToken());
+        return ApiResponse.ok(null);
     }
 
     @GetMapping("/me")
@@ -36,6 +50,26 @@ public class AuthController {
     public ApiResponse<Void> changePassword(@Valid @RequestBody AuthDtos.ChangePasswordRequest request) {
         authService.changePassword(request);
         return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/mfa")
+    public ApiResponse<AuthDtos.MfaStatus> mfaStatus() {
+        return ApiResponse.ok(authService.mfaStatus());
+    }
+
+    @PostMapping("/mfa/setup")
+    public ApiResponse<AuthDtos.MfaSetupResponse> setupMfa() {
+        return ApiResponse.ok(authService.setupMfa());
+    }
+
+    @PostMapping("/mfa/enable")
+    public ApiResponse<AuthDtos.MfaStatus> enableMfa(@Valid @RequestBody AuthDtos.MfaCodeRequest request) {
+        return ApiResponse.ok(authService.enableMfa(request.code()));
+    }
+
+    @DeleteMapping("/mfa")
+    public ApiResponse<AuthDtos.MfaStatus> disableMfa(@Valid @RequestBody AuthDtos.MfaDisableRequest request) {
+        return ApiResponse.ok(authService.disableMfa(request));
     }
 }
 

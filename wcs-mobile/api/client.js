@@ -4,7 +4,54 @@ function token() {
   return uni.getStorageSync('wechat_saas_token') || ''
 }
 
-function request(path, options = {}) {
+let refreshPromise = null
+
+export function clearSession() {
+  uni.removeStorageSync('wechat_saas_token')
+  uni.removeStorageSync('wechat_saas_refresh_token')
+  uni.removeStorageSync('wechat_saas_user')
+  uni.removeStorageSync('wechat_saas_tenant')
+}
+
+function clearTokens() {
+  clearSession()
+  const pages = getCurrentPages()
+  const current = pages.length ? pages[pages.length - 1].route : ''
+  if (current !== 'pages/login/login') {
+    uni.reLaunch({ url: '/pages/login/login' })
+  }
+}
+
+function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = new Promise((resolve, reject) => {
+      const refreshToken = uni.getStorageSync('wechat_saas_refresh_token') || ''
+      if (!refreshToken) { reject(new Error('登录状态已失效，请重新登录')); return }
+      uni.request({
+        url: BASE_URL + '/wx/refresh',
+        method: 'POST',
+        data: { refreshToken },
+        header: { 'Content-Type': 'application/json' },
+        timeout: 15000,
+        success(response) {
+          const body = response.data
+          if (response.statusCode >= 200 && response.statusCode < 300 && body && body.success) {
+            uni.setStorageSync('wechat_saas_token', body.data.token)
+            uni.setStorageSync('wechat_saas_refresh_token', body.data.refreshToken)
+            resolve(body.data.token)
+          } else {
+            clearTokens()
+            reject(new Error(body && body.message ? body.message : '登录状态已失效，请重新登录'))
+          }
+        },
+        fail(error) { reject(new Error(error.errMsg || '刷新登录状态失败')) }
+      })
+    }).finally(() => { refreshPromise = null })
+  }
+  return refreshPromise
+}
+
+function request(path, options = {}, authRetried = false) {
   return new Promise((resolve, reject) => {
     const header = Object.assign({}, options.header || {})
     const current = token()
@@ -22,7 +69,14 @@ function request(path, options = {}) {
           resolve(body.data)
           return
         }
-        if (response.statusCode === 401) uni.removeStorageSync('wechat_saas_token')
+        const isAuthRequest = path.includes('/wx/login') || path.includes('/wx/refresh') || path.includes('/wx/logout')
+        if (response.statusCode === 401 && !authRetried && current && !isAuthRequest) {
+          refreshAccessToken()
+            .then(() => resolve(request(path, options, true)))
+            .catch(reject)
+          return
+        }
+        if (response.statusCode === 401) clearTokens()
         reject(new Error(body && body.message ? body.message : '请求失败'))
       },
       fail(error) {
@@ -37,12 +91,21 @@ export function newIdempotencyKey(prefix = 'order') {
 }
 
 export const api = {
-  wxLogin(code, tenantCode) {
+  resolveTenant({ tenantCode = '', scene = '', appId = '' } = {}) {
+    const query = new URLSearchParams()
+    if (tenantCode) query.set('tenant', tenantCode)
+    if (scene) query.set('scene', scene)
+    if (appId) query.set('appId', appId)
+    return request('/public/tenant/resolve' + (query.toString() ? '?' + query.toString() : ''))
+  },
+  wxLogin(code, { tenantCode = '', scene = '', appId = '' } = {}) {
     return request('/wx/login', {
       method: 'POST',
-      header: { 'X-Tenant-Id': tenantCode },
-      data: { code }
+      data: { code, tenantCode, scene, appId }
     })
+  },
+  logout(refreshToken) {
+    return request('/wx/logout', { method: 'POST', data: { refreshToken } })
   },
   products(params = {}) {
     const query = new URLSearchParams({ page: String(params.page || 1), size: String(params.size || 20) })

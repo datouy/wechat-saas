@@ -152,8 +152,18 @@ public class AppointmentService {
                 : appointments.findByTenantIdAndStatusOrderByAppointmentDateAscSlotAsc(tenantId, status.toUpperCase());
     }
 
+    public List<Appointment> list(Long tenantId, String status, int page, int size) {
+        return appointments.findAdminPage(tenantId, status == null || status.isBlank() ? null : status.toUpperCase(),
+                org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size))));
+    }
+
     public List<Appointment> mine(Long tenantId, Long memberId) {
         return appointments.findByTenantIdAndMemberIdOrderByAppointmentDateDescSlotDesc(tenantId, memberId);
+    }
+
+    public List<Appointment> mine(Long tenantId, Long memberId, int page, int size) {
+        return appointments.findMemberPage(tenantId, memberId,
+                org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size))));
     }
 
     public AppointmentDtos.ServiceView serviceView(AppointmentServiceEntity service) {

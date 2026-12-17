@@ -10,9 +10,11 @@ import java.time.Instant;
 @Service
 public class TenantService implements TenantAvailabilityChecker {
     private final TenantRepository tenants;
+    private final com.linlituan.saas.security.AccessStateCache cache;
 
-    public TenantService(TenantRepository tenants) {
+    public TenantService(TenantRepository tenants, com.linlituan.saas.security.AccessStateCache cache) {
         this.tenants = tenants;
+        this.cache = cache;
     }
 
     public Tenant requireByCode(String code) {
@@ -40,6 +42,8 @@ public class TenantService implements TenantAvailabilityChecker {
 
     @Override
     public void requireUsable(Long tenantId) {
-        requireById(tenantId);
+        if (!cache.get("tenant:" + tenantId, () -> {
+            try { requireById(tenantId); return true; } catch (ApiException ex) { return false; }
+        })) throw new ApiException(HttpStatus.FORBIDDEN, "TENANT_DISABLED", "租户已停用或已到期");
     }
 }

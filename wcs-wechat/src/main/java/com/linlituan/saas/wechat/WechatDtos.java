@@ -10,8 +10,11 @@ public final class WechatDtos {
     private WechatDtos() {
     }
 
-    public record LoginRequest(@NotBlank(message = "缺少微信登录 code") String code) {
+    public record LoginRequest(@NotBlank(message = "缺少微信登录 code") String code,
+                               String tenantCode, String scene, String appId) {
     }
+
+    public record TenantResolution(Long id, String code, String name, String source) { }
 
     public record MemberView(Long id, String nickname, String openid) {
     }
@@ -19,8 +22,13 @@ public final class WechatDtos {
     public record TenantView(Long id, String code, String name) {
     }
 
-    public record LoginResponse(String token, MemberView member, TenantView tenant, boolean mock) {
+    public record LoginResponse(String token, String refreshToken, long expiresIn,
+                                MemberView member, TenantView tenant, boolean mock) {
     }
+
+    public record RefreshRequest(@NotBlank(message = "缺少刷新令牌") String refreshToken) { }
+    public record LogoutRequest(String refreshToken) { }
+    public record RefreshResponse(String token, String refreshToken, long expiresIn) { }
 
     public record SubscriptionEvent(String event, String templateId, String page, boolean configured) {
     }

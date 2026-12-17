@@ -10,15 +10,18 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Filter;
+import com.linlituan.saas.tenant.TenantScoped;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "saas_orders")
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
 @Getter
 @Setter
 @NoArgsConstructor
-public class Order {
+public class Order implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -120,5 +123,7 @@ public class Order {
 
     private Instant paidAt;
     private Instant cancelledAt;
+    private Instant latePaymentAt;
+    private Instant paymentReconciledAt;
 }
 

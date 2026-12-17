@@ -90,10 +90,8 @@ public class GroupBuyService implements GroupBuyPricingPort {
         products.findByIdInAndTenantId(list.stream().map(GroupBuy::getProductId).toList(), tenantId)
                 .forEach(product -> productMap.put(product.getId(), product));
         Map<Long, ProductSku> skuMap = new HashMap<>();
-        for (Product product : productMap.values()) {
-            skus.findByTenantIdAndProductIdOrderByIdAsc(tenantId, product.getId())
-                    .forEach(sku -> skuMap.put(sku.getId(), sku));
-        }
+        skus.findByTenantIdAndProductIdIn(list.stream().map(GroupBuy::getProductId).distinct().toList(), tenantId)
+                .forEach(sku -> skuMap.put(sku.getId(), sku));
         return list.stream().map(group -> toView(tenantId, group, productMap.get(group.getProductId()),
                 skuMap.get(group.getSkuId()), currentMemberId)).toList();
     }

@@ -1,6 +1,6 @@
 <script setup>
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '../../api/client'
 
 const product = ref(null)
@@ -9,26 +9,43 @@ const loading = ref(true)
 const error = ref('')
 const selectedSkuId = ref(null)
 const favorited = ref(false)
+const favoriting = ref(false)
 const reviews = ref([])
+const adding = ref(false)
 const activeSku = computed(() => (product.value?.skus || []).find(sku => sku.id === selectedSkuId.value) || (product.value?.skus || [])[0] || null)
-const displayPrice = computed(() => activeSku.value?.priceCent || product.value?.priceCent || 0)
-const displayOriginal = computed(() => activeSku.value?.originalPriceCent || product.value?.originalPriceCent || 0)
-const displayStock = computed(() => activeSku.value?.stock ?? product.value?.stock ?? 0)
+const displayPrice = computed(() => activeSku.value?.priceCent ?? product.value?.priceCent ?? 0)
+const displayOriginal = computed(() => activeSku.value?.originalPriceCent ?? product.value?.originalPriceCent ?? 0)
+const displayStock = computed(() => Math.max(0, Number(activeSku.value?.stock ?? product.value?.stock ?? 0)))
+const canShowOriginal = computed(() => Number(displayOriginal.value) > Number(displayPrice.value))
+const purchaseAvailable = computed(() => !!product.value && displayStock.value > 0 && (!activeSku.value || activeSku.value.enabled !== false))
 
 function money(cents) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
 }
 
+function starText(rating) {
+  return '★'.repeat(Math.max(0, Math.min(5, Number(rating || 0))))
+}
+
 async function addCart() {
+  if (!purchaseAvailable.value) {
+    uni.showToast({ title: '商品暂时缺货', icon: 'none' }); return
+  }
+  if (adding.value) return
+  adding.value = true
   try {
     await api.addToCart(product.value.id, activeSku.value?.id || null, quantity.value)
     uni.showToast({ title: '已加入购物车', icon: 'success' })
   } catch (err) {
     uni.showToast({ title: err.message || '加入失败', icon: 'none' })
+  } finally {
+    adding.value = false
   }
 }
 
 async function toggleFavorite() {
+  if (favoriting.value) return
+  favoriting.value = true
   try {
     if (favorited.value) await api.removeFavorite(product.value.id)
     else await api.addFavorite(product.value.id)
@@ -36,6 +53,8 @@ async function toggleFavorite() {
     uni.showToast({ title: favorited.value ? '已收藏' : '已取消收藏', icon: 'success' })
   } catch (err) {
     uni.showToast({ title: err.message || '操作失败', icon: 'none' })
+  } finally {
+    favoriting.value = false
   }
 }
 
@@ -44,18 +63,33 @@ function openPoster() {
 }
 
 function buyNow() {
+  if (!purchaseAvailable.value) {
+    uni.showToast({ title: '商品暂时缺货', icon: 'none' }); return
+  }
   uni.navigateTo({ url: `/pages/checkout/checkout?productId=${product.value.id}&skuId=${activeSku.value?.id || ''}&quantity=${quantity.value}` })
 }
 
+function changeQuantity(delta) {
+  if (!purchaseAvailable.value) return
+  quantity.value = Math.min(displayStock.value, Math.max(1, quantity.value + delta))
+}
+
+watch(selectedSkuId, () => { quantity.value = 1 })
+watch(displayStock, stock => {
+  if (stock > 0) quantity.value = Math.min(Math.max(1, quantity.value), stock)
+})
+
 onLoad(async options => {
   try {
-    const [product, favorites, reviewRows] = await Promise.all([
-      api.product(options.id), api.favorites(), api.reviews(options.id)
+    const item = await api.product(options?.id)
+    product.value = item
+    const [favorites, reviewRows] = await Promise.all([
+      api.favorites().catch(() => []),
+      api.reviews(item.id).catch(() => [])
     ])
-    product.value = product
-    favorited.value = (favorites || []).some(item => item.id === product.id)
+    favorited.value = (favorites || []).some(row => row.id === item.id)
     reviews.value = reviewRows || []
-    selectedSkuId.value = product.value.skus?.find(sku => sku.enabled)?.id || product.value.skus?.[0]?.id || null
+    selectedSkuId.value = item.skus?.find(sku => sku.enabled)?.id || item.skus?.[0]?.id || null
   } catch (err) {
     error.value = err.message || '加载失败'
   } finally {
@@ -78,12 +112,12 @@ onShareAppMessage(() => ({
         <image v-if="product.imageUrl" :src="product.imageUrl" mode="aspectFill" class="product-image" />
         <text v-else class="product-mark">{{ product.name.slice(0, 1) }}</text>
       </view>
-      <view class="eyebrow">COMMUNITY SELECT</view>
+      <view class="eyebrow">邻里严选</view>
       <view class="title">{{ product.name }}</view>
       <view class="copy">{{ product.description || '社区精选商品' }}</view>
       <view class="price-row">
         <text class="price">{{ money(displayPrice) }}</text>
-        <text class="original">{{ money(displayOriginal) }}</text>
+        <text v-if="canShowOriginal" class="original">{{ money(displayOriginal) }}</text>
         <text class="pill">库存 {{ displayStock }}</text>
       </view>
       <view v-if="product.skus?.length" class="sku-panel glass">
@@ -101,22 +135,22 @@ onShareAppMessage(() => ({
       <view class="quantity glass">
         <text>购买数量</text>
         <view class="stepper">
-          <button @click="quantity = Math.max(1, quantity - 1)">−</button>
+          <button :disabled="!purchaseAvailable || quantity <= 1" @click="changeQuantity(-1)">−</button>
           <text>{{ quantity }}</text>
-          <button @click="quantity = Math.min(displayStock, quantity + 1)">+</button>
+          <button :disabled="!purchaseAvailable || quantity >= displayStock" @click="changeQuantity(1)">+</button>
         </view>
       </view>
       <view class="actions">
-        <button class="quiet" @click="toggleFavorite">{{ favorited ? '已收藏' : '收藏' }}</button>
+        <button class="quiet" :disabled="favoriting" @click="toggleFavorite">{{ favoriting ? '处理中…' : (favorited ? '已收藏' : '收藏') }}</button>
         <button class="quiet" @click="openPoster">分享海报</button>
-        <button class="quiet" @click="addCart">加入购物车</button>
-        <button class="primary" :disabled="displayStock <= 0" @click="buyNow">立即结算</button>
+        <button class="quiet" :disabled="!purchaseAvailable || adding" @click="addCart">{{ adding ? '加入中…' : '加入购物车' }}</button>
+        <button class="primary" :disabled="!purchaseAvailable" @click="buyNow">立即结算</button>
       </view>
       <view class="reviews glass">
         <view class="section-row"><text class="reviews-title">商品评价</text><text class="muted">{{ reviews.length }} 条</text></view>
         <view v-if="reviews.length === 0" class="review-empty">暂时还没有评价，完成订单后来说说体验吧。</view>
         <view v-for="review in reviews" :key="review.id" class="review-row">
-          <view class="review-head"><text>{{ '★'.repeat(review.rating) }}</text><text class="muted">{{ String(review.createdAt || '').slice(0, 10) }}</text></view>
+          <view class="review-head"><text>{{ starText(review.rating) }}</text><text class="muted">{{ String(review.createdAt || '').slice(0, 10) }}</text></view>
           <view>{{ review.content }}</view>
           <view v-if="review.merchantReply" class="merchant-reply">商家回复：{{ review.merchantReply }}</view>
         </view>
@@ -146,6 +180,7 @@ onShareAppMessage(() => ({
 .quantity { margin-top: 30rpx; padding: 24rpx; display: flex; justify-content: space-between; align-items: center; }
 .stepper { display: flex; align-items: center; gap: 20rpx; }
 .stepper button { width: 60rpx; height: 60rpx; padding: 0; border-radius: 50%; background: rgba(196,91,60,.12); color: #a7462e; }
+.stepper button[disabled], .actions button[disabled] { opacity: .45; }
 .actions { margin-top: 30rpx; display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; }
 .actions button { min-height: 86rpx; border-radius: 999rpx; font-size: 25rpx; }
 .quiet { background: rgba(255,255,255,.52); border: 1rpx solid rgba(255,255,255,.8); }

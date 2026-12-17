@@ -12,6 +12,7 @@ const categoryId = ref(null)
 const sort = ref('sales_desc')
 const page = ref(1)
 const totalPages = ref(1)
+let loadSequence = 0
 
 const flatCategories = computed(() => {
   const rows = []
@@ -26,20 +27,38 @@ const flatCategories = computed(() => {
 function money(cents) { return '¥' + (Number(cents || 0) / 100).toFixed(2) }
 function openProduct(product) { uni.navigateTo({ url: '/pages/product-detail/product-detail?id=' + product.id }) }
 
-async function load(reset = false) {
+async function load(reset = false, targetPage = reset ? 1 : page.value) {
   if (!uni.getStorageSync('wechat_saas_token')) { uni.navigateTo({ url: '/pages/login/login' }); return }
-  if (reset) { page.value = 1; products.value = []; loading.value = true }
+  const sequence = ++loadSequence
+  if (reset) {
+    page.value = 1
+    totalPages.value = 1
+    products.value = []
+    loading.value = true
+    loadingMore.value = false
+  }
+  error.value = ''
   try {
-    const result = await api.products({ page: page.value, size: 20, keyword: keyword.value.trim(), categoryId: categoryId.value, sort: sort.value })
-    products.value = reset ? result.content : [...products.value, ...result.content]
-    totalPages.value = result.totalPages
-  } catch (err) { error.value = err.message || '加载失败' }
-  finally { loading.value = false; loadingMore.value = false }
+    const result = await api.products({ page: targetPage, size: 20, keyword: keyword.value.trim(), categoryId: categoryId.value, sort: sort.value })
+    if (sequence !== loadSequence) return
+    const rows = result.content || []
+    products.value = reset ? rows : [...products.value, ...rows]
+    page.value = targetPage
+    totalPages.value = Math.max(1, Number(result.totalPages || 1))
+  } catch (err) {
+    if (sequence === loadSequence) error.value = err.message || '加载失败'
+  } finally {
+    if (sequence === loadSequence) { loading.value = false; loadingMore.value = false }
+  }
 }
 
 function chooseCategory(id) { categoryId.value = id; load(true) }
 function chooseSort(value) { sort.value = value; load(true) }
-function loadMore() { if (page.value >= totalPages.value || loadingMore.value) return; loadingMore.value = true; page.value++; load() }
+function loadMore() {
+  if (page.value >= totalPages.value || loadingMore.value || loading.value) return
+  loadingMore.value = true
+  load(false, page.value + 1)
+}
 
 onMounted(async () => {
   try { categories.value = await api.productCategories() }
@@ -50,7 +69,7 @@ onMounted(async () => {
 
 <template>
   <view class="page-pad catalog-page">
-    <view class="eyebrow">COMMUNITY CATALOG</view>
+    <view class="eyebrow">社区商品</view>
     <view class="page-title">社区好物</view>
     <view class="page-note">按分类、关键词和销量快速找到今天需要的东西。</view>
     <view class="search-box glass"><input v-model="keyword" placeholder="搜索商品、描述和规格" confirm-type="search" @confirm="load(true)" /><button @click="load(true)">搜索</button></view>
@@ -58,7 +77,7 @@ onMounted(async () => {
     <view class="sort-row"><button :class="{ active: sort === 'sales_desc' }" @click="chooseSort('sales_desc')">销量</button><button :class="{ active: sort === 'price_asc' }" @click="chooseSort('price_asc')">价格↑</button><button :class="{ active: sort === 'price_desc' }" @click="chooseSort('price_desc')">价格↓</button><button :class="{ active: sort === 'newest' }" @click="chooseSort('newest')">最新</button></view>
     <view v-if="error" class="error-line">{{ error }}</view>
     <view v-if="loading" class="loading glass">正在加载…</view>
-    <view v-else-if="!products.length" class="loading glass">没有找到匹配商品</view>
+    <view v-else-if="!products.length && !error" class="loading glass">没有找到匹配商品</view>
     <view v-else class="list">
       <view v-for="product in products" :key="product.id" class="item glass" @click="openProduct(product)">
         <image v-if="product.imageUrl" :src="product.imageUrl" mode="aspectFill" class="item-image" />

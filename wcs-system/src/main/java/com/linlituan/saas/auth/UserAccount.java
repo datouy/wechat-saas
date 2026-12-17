@@ -11,15 +11,18 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.Filter;
+import com.linlituan.saas.tenant.TenantScoped;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "saas_users")
+@Filter(name = "tenantBoundary", condition = "tenant_id = :tenantId")
 @Getter
 @Setter
 @NoArgsConstructor
-public class UserAccount {
+public class UserAccount implements TenantScoped {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -41,6 +44,15 @@ public class UserAccount {
 
     @Column(nullable = false, length = 24)
     private String status = "ACTIVE";
+
+    @Column(nullable = false)
+    private Long tokenVersion = 0L;
+
+    @Column(length = 1024)
+    private String mfaSecretCipher;
+
+    @Column(nullable = false)
+    private Boolean mfaEnabled = false;
 
     private Long storeId;
     @Column(columnDefinition = "TEXT")

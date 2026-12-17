@@ -2,12 +2,15 @@
 import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { api } from '../../api/client'
+import { label } from '../../utils/labels'
 
 const profile = ref(null)
 const products = ref([])
 const redemptions = ref([])
 const messages = ref([])
 const loading = ref(true)
+const error = ref('')
+const redeemingId = ref(null)
 const activeTab = ref('mall')
 
 const pendingLevel = computed(() => profile.value?.nextLevel || null)
@@ -27,6 +30,7 @@ function time(value) {
 
 async function load() {
   loading.value = true
+  error.value = ''
   try {
     const [memberProfile, mall, myRedemptions, messageRows] = await Promise.all([
       api.membership(), api.pointsProducts(), api.pointsRedemptions(), api.notifications()
@@ -36,27 +40,32 @@ async function load() {
     redemptions.value = myRedemptions || []
     messages.value = messageRows || []
   } catch (err) {
-    uni.showToast({ title: err.message || '会员信息加载失败', icon: 'none' })
+    error.value = err.message || '会员信息加载失败'
   } finally {
     loading.value = false
   }
 }
 
 async function redeem(product) {
+  if (redeemingId.value) return
   const result = await new Promise(resolve => {
     uni.showModal({
       title: '确认兑换',
       content: `使用 ${product.pointsCost} 积分兑换「${product.name}」？`,
-      success: modal => resolve(modal.confirm)
+      success: modal => resolve(modal.confirm),
+      fail: () => resolve(false)
     })
   })
   if (!result) return
+  redeemingId.value = product.id
   try {
     await api.redeemPointsProduct(product.id)
     uni.showToast({ title: '兑换成功', icon: 'success' })
     await load()
   } catch (err) {
     uni.showToast({ title: err.message || '兑换失败', icon: 'none' })
+  } finally {
+    redeemingId.value = null
   }
 }
 
@@ -65,9 +74,10 @@ onShow(load)
 
 <template>
   <view class="page-pad">
-    <view class="eyebrow">MEMBERSHIP</view>
+    <view class="eyebrow">会员权益</view>
     <view class="page-title">会员中心</view>
     <view v-if="loading" class="state glass">正在加载会员权益…</view>
+    <view v-else-if="error" class="state glass error">{{ error }}<button class="retry" @click="load">重新加载</button></view>
     <template v-else-if="profile">
       <view class="member-card glass">
         <view class="member-top"><view><text class="member-name">{{ profile.nickname }}</text><text class="level-name">{{ profile.level?.name || '普通会员' }}</text></view><view class="points"><text>{{ profile.points }}</text><text class="stat-label">可用积分</text></view></view>
@@ -84,7 +94,7 @@ onShow(load)
           <image v-if="product.imageUrl" :src="product.imageUrl" mode="aspectFill" />
           <view v-else class="product-cover">{{ product.name.slice(0, 1) }}</view>
           <text class="product-name">{{ product.name }}</text><text class="muted">{{ product.pointsCost }} 积分 · 剩 {{ product.stock }}</text>
-          <button :disabled="product.stock <= 0 || profile.points < product.pointsCost" @click="redeem(product)">立即兑换</button>
+          <button :disabled="redeemingId === product.id || product.stock <= 0 || profile.points < product.pointsCost" @click="redeem(product)">{{ redeemingId === product.id ? '兑换中…' : '立即兑换' }}</button>
         </view>
         <view v-if="!products.length" class="empty glass">积分商城正在准备中。</view>
       </view>
@@ -95,7 +105,7 @@ onShow(load)
       </view>
 
       <view v-else class="list">
-        <view v-for="item in redemptions" :key="item.id" class="list-item glass"><view class="row"><text class="title-small">积分商品 #{{ item.productId }}</text><text class="pill">{{ item.status }}</text></view><text class="content">消耗 {{ item.pointsCost }} 积分 · {{ time(item.createdAt) }}</text></view>
+        <view v-for="item in redemptions" :key="item.id" class="list-item glass"><view class="row"><text class="title-small">积分商品 #{{ item.productId }}</text><text class="pill">{{ label('redemptionStatus', item.status) }}</text></view><text class="content">消耗 {{ item.pointsCost }} 积分 · {{ time(item.createdAt) }}</text></view>
         <view v-if="!redemptions.length" class="empty glass">暂无兑换记录。</view>
       </view>
     </template>
@@ -105,6 +115,8 @@ onShow(load)
 <style>
 .page-title { font-family: Georgia, "Songti SC", serif; font-size: 50rpx; }
 .state { margin-top: 24rpx; padding: 42rpx; text-align: center; color: #7d685e; }
+.state.error { color: #9f3f32; background: rgba(163,59,47,.12); }
+.retry { margin-top: 18rpx; min-height: 62rpx; border-radius: 999rpx; background: rgba(196,91,60,.14); color: #a7462e; font-size: 21rpx; }
 .member-card { margin-top: 24rpx; padding: 28rpx; }
 .member-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20rpx; }
 .member-name { display: block; font-family: Georgia, "Songti SC", serif; font-size: 40rpx; }

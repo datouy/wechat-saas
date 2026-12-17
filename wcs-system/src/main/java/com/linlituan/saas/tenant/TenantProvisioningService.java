@@ -16,13 +16,24 @@ public class TenantProvisioningService {
     private final UserAccountRepository users;
     private final PasswordEncoder passwordEncoder;
     private final StoreRepository stores;
+    private final com.linlituan.saas.security.AccessStateCache accessCache;
+    private final ServicePlanService plans;
+    private final TenantSubscriptionService subscriptions;
+    private final TenantSubscriptionRepository subscriptionRows;
 
     public TenantProvisioningService(TenantRepository tenants, UserAccountRepository users,
-                                     PasswordEncoder passwordEncoder, StoreRepository stores) {
+                                     PasswordEncoder passwordEncoder, StoreRepository stores,
+                                     com.linlituan.saas.security.AccessStateCache accessCache,
+                                     ServicePlanService plans, TenantSubscriptionService subscriptions,
+                                     TenantSubscriptionRepository subscriptionRows) {
         this.tenants = tenants;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.stores = stores;
+        this.accessCache = accessCache;
+        this.plans = plans;
+        this.subscriptions = subscriptions;
+        this.subscriptionRows = subscriptionRows;
     }
 
     @Transactional
@@ -36,6 +47,14 @@ public class TenantProvisioningService {
         tenant.setName(request.name().trim());
         tenant.setStatus("ACTIVE");
         tenant.setExpiresAt(request.expiresAt());
+        ServicePlan plan = plans.requireActive(request.planCode() == null || request.planCode().isBlank()
+                ? "STANDARD" : request.planCode());
+        tenant.setPlanCode(plan.getCode());
+        tenant.setMaxMembers(plan.getMaxMembers());
+        tenant.setMaxProducts(plan.getMaxProducts());
+        tenant.setMaxStaff(plan.getMaxStaff());
+        tenant.setMaxStores(plan.getMaxStores());
+        tenant.setMaxStorageMb(plan.getMaxStorageMb());
         tenants.save(tenant);
 
         UserAccount owner = new UserAccount();
@@ -53,24 +72,26 @@ public class TenantProvisioningService {
         store.setEnabled(true);
         store.setIsDefault(true);
         stores.save(store);
+        subscriptions.initialize(tenant, plan.getCode(), request.expiresAt());
         return tenant;
     }
 
     @Transactional
     public Tenant updateLifecycle(Long id, String status, Instant expiresAt) {
-        Tenant tenant = tenants.findById(id)
+        Tenant tenant = tenants.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND", "租户不存在"));
         if (!java.util.Set.of("ACTIVE", "SUSPENDED", "CLOSED").contains(status)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TENANT_STATUS", "租户状态无效");
         }
         tenant.setStatus(status);
         tenant.setExpiresAt(expiresAt);
+        accessCache.evictTenant(id);
         return tenants.save(tenant);
     }
 
     @Transactional
     public Tenant updatePlan(Long id, PlanRequest request) {
-        Tenant tenant = tenants.findById(id)
+        Tenant tenant = tenants.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND", "租户不存在"));
         if (request == null || request.planCode() == null || request.planCode().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PLAN_INVALID", "套餐信息不完整");
@@ -81,7 +102,13 @@ public class TenantProvisioningService {
         tenant.setMaxStaff(positive(request.maxStaff(), tenant.getMaxStaff()));
         tenant.setMaxStores(positive(request.maxStores(), tenant.getMaxStores()));
         tenant.setMaxStorageMb(positive(request.maxStorageMb(), tenant.getMaxStorageMb()));
-        return tenants.save(tenant);
+        Tenant saved = tenants.save(tenant);
+        subscriptionRows.findByTenantId(id).ifPresent(subscription -> {
+            subscription.setPlanCode(saved.getPlanCode());
+            subscriptionRows.save(subscription);
+        });
+        accessCache.evictTenant(id);
+        return saved;
     }
 
     private int positive(Integer value, Integer fallback) {
@@ -90,7 +117,7 @@ public class TenantProvisioningService {
 
     public record CreateTenantRequest(String code, String name, String ownerUsername,
                                       String ownerPassword, String ownerDisplayName,
-                                      Instant expiresAt) {
+                                      Instant expiresAt, String planCode) {
     }
 
     public record LifecycleRequest(String status, Instant expiresAt) {

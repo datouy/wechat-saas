@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AdminLayout from '../layout/AdminLayout.vue'
 import { useAuthStore } from '../store/auth'
+import { visibleNavigation } from '../utils/navigation'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -58,6 +59,12 @@ router.beforeEach(to => {
   }
   if (auth.token && !isPlatformAdmin && to.meta.ownerOnly && auth.user?.role !== 'OWNER') {
     return { name: 'dashboard' }
+  }
+  if (auth.token && !isPlatformAdmin && to.path !== '/account') {
+    const allowed = visibleNavigation(auth.user)
+    if (!allowed.some(item => item.path === to.path)) {
+      return { path: allowed[0]?.path || '/account' }
+    }
   }
   return true
 })

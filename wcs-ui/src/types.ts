@@ -52,12 +52,86 @@ export interface PlatformTenantCreatePayload {
   ownerPassword: string
   ownerDisplayName: string
   expiresAt: string | null
+  planCode?: string
+}
+
+export interface PlatformTenantStats {
+  total: number
+  active: number
+  suspended: number
+  closed: number
+}
+
+export interface ServicePlan {
+  id: number
+  code: string
+  name: string
+  description: string | null
+  priceCent: number
+  billingMonths: number
+  trialDays: number
+  graceDays: number
+  maxMembers: number
+  maxProducts: number
+  maxStaff: number
+  maxStores: number
+  maxStorageMb: number
+  active: boolean
+}
+
+export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'GRACE' | 'EXPIRED' | 'CANCELLED'
+
+export interface TenantSubscription {
+  tenantId: number
+  planCode: string
+  planName: string
+  status: SubscriptionStatus
+  currentPeriodStart: string
+  currentPeriodEnd: string | null
+  trialEndsAt: string | null
+  graceEndsAt: string | null
+  autoRenew: boolean
+  priceCent: number
+  billingMonths: number
+  trialDays: number
+  graceDays: number
+  maxMembers: number
+  maxProducts: number
+  maxStaff: number
+  maxStores: number
+  maxStorageMb: number
+}
+
+export interface SubscriptionInvoice {
+  id: number
+  invoiceNo: string
+  planCode: string
+  amountCent: number
+  billingCycles: number
+  coverageStart: string
+  coverageEnd: string
+  status: 'ISSUED' | 'PAID' | 'VOID'
+  invoiceTitle: string | null
+  taxNo: string | null
+  email: string | null
+  downloadUrl: string | null
+  issuedAt: string
+  paidAt: string | null
 }
 
 export interface LoginResult {
   token: string
+  refreshToken: string
+  expiresIn: number
   user: UserInfo
   tenant: TenantInfo
+  mfaEnabled: boolean
+}
+
+export interface TokenRefreshResult {
+  token: string
+  refreshToken: string
+  expiresIn: number
 }
 
 export interface ApiEnvelope<T> {
