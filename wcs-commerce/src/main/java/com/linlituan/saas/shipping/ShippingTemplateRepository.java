@@ -9,4 +9,5 @@ public interface ShippingTemplateRepository extends JpaRepository<ShippingTempla
     List<ShippingTemplate> findByTenantIdOrderByIsDefaultDescCreatedAtAsc(Long tenantId);
     Optional<ShippingTemplate> findByIdAndTenantId(Long id, Long tenantId);
     Optional<ShippingTemplate> findFirstByTenantIdAndEnabledTrueOrderByIsDefaultDescIdAsc(Long tenantId);
+    long countByTenantIdAndEnabledTrue(Long tenantId);
 }

@@ -9,4 +9,5 @@ public interface ServiceConversationRepository extends JpaRepository<ServiceConv
     Optional<ServiceConversation> findByTenantIdAndMemberId(Long tenantId, Long memberId);
     Optional<ServiceConversation> findByIdAndTenantId(Long id, Long tenantId);
     List<ServiceConversation> findByTenantIdOrderByLastMessageAtDesc(Long tenantId);
+    long countByTenantIdAndStatus(Long tenantId, String status);
 }

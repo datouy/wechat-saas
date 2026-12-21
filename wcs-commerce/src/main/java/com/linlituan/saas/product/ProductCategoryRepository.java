@@ -12,5 +12,6 @@ public interface ProductCategoryRepository extends JpaRepository<ProductCategory
     boolean existsByTenantIdAndParentId(Long tenantId, Long parentId);
     boolean existsByTenantIdAndParentIdAndNameIgnoreCase(Long tenantId, Long parentId, String name);
     boolean existsByTenantIdAndParentIdAndNameIgnoreCaseAndIdNot(Long tenantId, Long parentId, String name, Long id);
+    long countByTenantIdAndEnabledTrue(Long tenantId);
 }
 

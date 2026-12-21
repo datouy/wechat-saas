@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface LeaderWithdrawalRepository extends JpaRepository<LeaderWithdrawal, Long> {
     List<LeaderWithdrawal> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<LeaderWithdrawal> findByTenantIdAndMemberIdOrderByCreatedAtDesc(Long tenantId, Long memberId);
+    long countByTenantIdAndStatus(Long tenantId, String status);
     Optional<LeaderWithdrawal> findByIdAndTenantId(Long id, Long tenantId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

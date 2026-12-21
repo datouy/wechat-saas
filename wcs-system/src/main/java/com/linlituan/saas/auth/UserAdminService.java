@@ -146,7 +146,7 @@ public class UserAdminService {
     private void invalidateSessions(UserAccount user) {
         long current = user.getTokenVersion() == null ? 0L : user.getTokenVersion();
         user.setTokenVersion(current + 1);
-        refreshTokens.revokeAll("ADMIN", user.getId());
+        refreshTokens.revokeAll("ADMIN", user.getId(), user.getTenantId());
         accessCache.evictUser(user.getTenantId(), user.getId());
     }
 

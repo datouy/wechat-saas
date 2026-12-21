@@ -57,6 +57,7 @@
           <include>V25__*.sql</include>
           <include>V26__*.sql</include>
           <include>V27__*.sql</include>
+          <include>V28__*.sql</include>
         </includes>
         <targetPath>db/migration/current</targetPath>
       </resource>

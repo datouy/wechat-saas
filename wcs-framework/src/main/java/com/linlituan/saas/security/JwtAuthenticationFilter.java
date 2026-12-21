@@ -42,9 +42,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Long userId = Long.valueOf(claims.getSubject());
                 Long tenantId = ((Number) tenantClaim).longValue();
                 long version = claims.get("ver", Number.class) == null ? 0L : claims.get("ver", Number.class).longValue();
+                Long sessionId = claims.get("sid", Number.class) == null ? null : claims.get("sid", Number.class).longValue();
                 if (!"MEMBER".equals(role)) {
                     AccessTokenStateChecker checker = stateChecker.getIfAvailable();
-                    if (checker == null || !checker.isCurrent(userId, tenantId, version)) {
+                    if (checker == null || !checker.isCurrent(userId, tenantId, version, sessionId)) {
                         throw new IllegalStateException("access token version is no longer valid");
                     }
                 }

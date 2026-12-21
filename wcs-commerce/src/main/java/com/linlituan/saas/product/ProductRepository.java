@@ -19,6 +19,8 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
             Long tenantId, String keyword, Pageable pageable);
     long countByTenantIdAndCategoryId(Long tenantId, Long categoryId);
     long countByTenantId(Long tenantId);
+    long countByTenantIdAndOnSaleTrue(Long tenantId);
+    long countByTenantIdAndOnSaleTrueAndStockLessThanEqual(Long tenantId, Integer stock);
     Optional<Product> findByIdAndTenantId(Long id, Long tenantId);
     Optional<Product> findByIdAndTenantIdAndOnSaleTrue(Long id, Long tenantId);
     java.util.List<Product> findByIdInAndTenantId(java.util.Collection<Long> ids, Long tenantId);

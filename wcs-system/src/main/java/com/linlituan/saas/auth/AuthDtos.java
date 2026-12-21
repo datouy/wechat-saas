@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
+import java.time.Instant;
 
 public final class AuthDtos {
     private AuthDtos() {
@@ -44,5 +45,8 @@ public final class AuthDtos {
                                     @NotBlank(message = "请输入动态验证码") @Size(max = 16) String code) { }
     public record MfaStatus(boolean enabled) { }
     public record ReauthenticateResponse(String token, String refreshToken, long expiresIn) { }
+    public record SessionView(Long id, String deviceLabel, String ipAddress, Instant createdAt,
+                              Instant lastActiveAt, Instant expiresAt, boolean current) { }
+    public record RevokedSessions(int revoked) { }
 }
 

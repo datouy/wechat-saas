@@ -7,6 +7,16 @@ export interface UserInfo {
   permissions: string[]
 }
 
+export interface AuthSessionRow {
+  id: number
+  deviceLabel: string
+  ipAddress: string | null
+  createdAt: string
+  lastActiveAt: string
+  expiresAt: string
+  current: boolean
+}
+
 export type TenantUserRole = 'OWNER' | 'MANAGER' | 'FULFILLMENT'
 export type TenantUserStatus = 'ACTIVE' | 'DISABLED'
 
@@ -156,6 +166,27 @@ export interface DashboardData {
   memberCount: number
   productCount: number
   recentOrders: OrderRow[]
+  todos: DashboardTodo[]
+  onboarding: DashboardOnboardingTask[]
+}
+
+export interface DashboardTodo {
+  key: string
+  title: string
+  detail: string
+  count: number
+  action: string
+  route: string
+  tone: 'urgent' | 'attention' | 'normal'
+}
+
+export interface DashboardOnboardingTask {
+  key: string
+  title: string
+  detail: string
+  route: string
+  action: string
+  completed: boolean
 }
 
 export interface OrderRow {
@@ -246,6 +277,21 @@ export interface InventoryAdjustmentRow {
   createdAt: string
   undoneAt: string | null
   reversedAdjustmentId: number | null
+}
+
+export interface ProductImportError {
+  row: number
+  field: string
+  message: string
+}
+
+export interface ProductImportResult {
+  dryRun: boolean
+  totalRows: number
+  validRows: number
+  importedRows: number
+  errors: ProductImportError[]
+  canImport: boolean
 }
 
 export interface OrderPageRow {

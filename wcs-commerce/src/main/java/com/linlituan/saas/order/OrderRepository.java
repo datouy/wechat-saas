@@ -19,6 +19,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             Long tenantId, Long storeId, String status, Pageable pageable);
     long countByTenantIdAndCreatedAtAfter(Long tenantId, Instant after);
     long countByTenantIdAndStatus(Long tenantId, String status);
+    long countByTenantId(Long tenantId);
+    long countByTenantIdAndStoreIdAndCreatedAtAfter(Long tenantId, Long storeId, Instant after);
+    long countByTenantIdAndStoreIdAndStatus(Long tenantId, Long storeId, String status);
     long countByTenantIdAndPaidAtAfter(Long tenantId, Instant after);
     long countByTenantIdAndMemberIdAndMarketingActivityId(Long tenantId, Long memberId, Long marketingActivityId);
     long countByTenantIdAndMemberIdAndMarketingActivityIdAndStatusNotIn(
@@ -43,5 +46,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("select coalesce(sum(o.payAmountCent), 0) from Order o where o.tenantId = :tenantId "
             + "and o.paidAt >= :after and o.status in ('PAID','DELIVERING','COMPLETED','REFUNDED')")
     long sumPaidSince(@Param("tenantId") Long tenantId, @Param("after") Instant after);
+
+    @Query("select coalesce(sum(o.payAmountCent), 0) from Order o where o.tenantId = :tenantId "
+            + "and o.storeId = :storeId and o.paidAt >= :after and o.status in ('PAID','DELIVERING','COMPLETED','REFUNDED')")
+    long sumPaidSinceForStore(@Param("tenantId") Long tenantId, @Param("storeId") Long storeId,
+                              @Param("after") Instant after);
 }
 

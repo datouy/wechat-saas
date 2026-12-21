@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface CouponTemplateRepository extends JpaRepository<CouponTemplate, Long> {
     List<CouponTemplate> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     Optional<CouponTemplate> findByIdAndTenantId(Long id, Long tenantId);
+    long countByTenantId(Long tenantId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from CouponTemplate t where t.id = :id and t.tenantId = :tenantId")

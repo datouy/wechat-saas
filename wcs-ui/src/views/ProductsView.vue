@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRoute } from 'vue-router'
 import { api } from '../api/client'
-import type { CategoryNode, InventoryAdjustmentRow, ProductRow, ProductSkuRow, ProductSpecRow } from '../types'
+import type { CategoryNode, InventoryAdjustmentRow, ProductImportResult, ProductRow, ProductSkuRow, ProductSpecRow } from '../types'
 
 interface SpecForm { name: string; valuesText: string }
 interface SkuForm { id?: number; skuCode: string; specs: Record<string, string>; specName: string; priceYuan: number; originalPriceYuan: number; stock: number; imageUrl: string; enabled: boolean }
 
 const products = ref<ProductRow[]>([])
+const route = useRoute()
 const categories = ref<CategoryNode[]>([])
 const keyword = ref('')
 const categoryId = ref<number | null>(null)
 const sort = ref('sales_desc')
-const filter = ref<'all' | 'on_sale' | 'low_stock'>('all')
+const filter = ref<'all' | 'on_sale' | 'low_stock'>(route.query.lowStock === 'true' ? 'low_stock' : 'all')
 const page = ref(1)
 const pageSize = 20
 const total = ref(0)
@@ -33,6 +35,11 @@ const stockForm = reactive({ skuId: null as number | null, delta: 1, reason: '' 
 const stockSkuOptions = ref<ProductSkuRow[]>([])
 const historyDialog = ref(false)
 const historyRows = ref<InventoryAdjustmentRow[]>([])
+const importDialog = ref(false)
+const importFile = ref<File | null>(null)
+const importResult = ref<ProductImportResult | null>(null)
+const importBusy = ref(false)
+const importMessage = ref('')
 
 const categoryOptions = computed(() => {
   const rows: Array<{ id: number; label: string }> = []
@@ -44,6 +51,8 @@ const categoryOptions = computed(() => {
   return rows
 })
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const canExecuteImport = computed(() => Boolean(importResult.value?.canImport
+  && importResult.value.totalRows > 0 && importResult.value.importedRows === 0))
 
 function money(cents: number) { return '¥' + (Number(cents || 0) / 100).toFixed(2) }
 function time(value: string) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '' }
@@ -83,6 +92,83 @@ function resetForm() {
     name: '', description: '', imageUrl: '', categoryId: null, detailHtml: '', galleryText: '',
     unit: '件', priceYuan: 0, originalPriceYuan: 0, stock: 0, onSale: true, specs: [], skus: []
   })
+}
+
+function openImport() {
+  importFile.value = null
+  importResult.value = null
+  importMessage.value = ''
+  importDialog.value = true
+}
+
+async function downloadImportTemplate() {
+  try {
+    const blob = await api.productImportTemplate()
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = '商品批量导入模板.csv'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '模板下载失败')
+  }
+}
+
+function chooseImportFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] || null
+  importResult.value = null
+  importMessage.value = ''
+  if (file && file.size > 2 * 1024 * 1024) {
+    importFile.value = null
+    input.value = ''
+    importMessage.value = 'CSV 文件不能超过 2MB'
+    return
+  }
+  importFile.value = file
+}
+
+function resetImportInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  input.value = ''
+}
+
+async function previewImport() {
+  if (!importFile.value) { ElMessage.warning('请先选择 CSV 文件'); return }
+  importBusy.value = true
+  importMessage.value = ''
+  try {
+    importResult.value = await api.importProducts(importFile.value, true)
+  } catch (err) {
+    importResult.value = null
+    importMessage.value = err instanceof Error ? err.message : '导入文件校验失败'
+  } finally {
+    importBusy.value = false
+  }
+}
+
+async function executeImport() {
+  if (!importFile.value || !canExecuteImport.value) return
+  try {
+    await ElMessageBox.confirm(`确认导入 ${importResult.value?.validRows || 0} 个商品？导入失败时不会写入任何商品。`, '确认批量导入',
+      { type: 'warning', confirmButtonText: '确认导入', cancelButtonText: '再检查一下' })
+    importBusy.value = true
+    const result = await api.importProducts(importFile.value, false)
+    importResult.value = result
+    if (result.importedRows > 0) {
+      ElMessage.success(`成功导入 ${result.importedRows} 个商品`)
+      importDialog.value = false
+      page.value = 1
+      await Promise.all([load(), loadCategories()])
+    }
+  } catch (err) {
+    if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '商品导入失败')
+  } finally {
+    importBusy.value = false
+  }
 }
 
 function openCreate() {
@@ -229,7 +315,7 @@ onMounted(async () => {
   <div class="view-stack">
     <section class="view-head glass-card">
       <div><p class="eyebrow">商品中心</p><h2>商品中心</h2><p>分类、规格 SKU、图文详情、价格库存与上下架统一管理。</p></div>
-      <button type="button" class="button primary" @click="openCreate">新增商品</button>
+      <div class="head-actions"><button type="button" class="button secondary" @click="openImport">批量导入</button><button type="button" class="button primary" @click="openCreate">新增商品</button></div>
     </section>
 
     <section class="glass-card search-panel">
@@ -292,6 +378,35 @@ onMounted(async () => {
       <template #footer><button class="button" type="button" @click="stockDialog = false">取消</button><button class="button primary" type="button" @click="saveStock">确认调整</button></template>
     </el-dialog>
 
+    <el-dialog v-model="importDialog" title="批量导入商品" width="760px" :close-on-click-modal="false">
+      <div class="import-guide">
+        <div><strong>先下载标准模板</strong><p>使用中文表头填写。支持 UTF-8 和 Excel 常见的 GB18030/GBK 编码，单次最多 500 行。</p></div>
+        <button type="button" class="button secondary small" @click="downloadImportTemplate">下载 CSV 模板</button>
+      </div>
+      <div class="import-file-box">
+        <label for="product-import-file">选择填写后的 CSV 文件</label>
+        <input id="product-import-file" type="file" accept=".csv,text/csv" @click="resetImportInput" @change="chooseImportFile" />
+        <small>模板含示例行，请在 Excel 中替换或删除后再导入。批量导入先创建单规格商品；分类路径需对应系统中已启用的分类。</small>
+      </div>
+      <p v-if="importMessage" class="form-error">{{ importMessage }}</p>
+      <div v-if="importResult" class="import-result" :class="{ invalid: importResult.errors.length > 0, valid: importResult.canImport }">
+        <div class="import-summary">
+          <strong>{{ importResult.errors.length ? `发现 ${importResult.errors.length} 处问题` : `校验通过：${importResult.validRows} 个商品可导入` }}</strong>
+          <span>文件共有 {{ importResult.totalRows }} 行商品数据</span>
+        </div>
+        <el-table v-if="importResult.errors.length" :data="importResult.errors" max-height="260" class="glass-table">
+          <el-table-column label="位置" width="96"><template #default="{ row }">{{ row.row === 0 ? '整个文件' : `第 ${row.row} 行` }}</template></el-table-column>
+          <el-table-column prop="field" label="字段" width="130" />
+          <el-table-column prop="message" label="需要修正的内容" min-width="240" />
+        </el-table>
+      </div>
+      <template #footer>
+        <button type="button" class="button" :disabled="importBusy" @click="importDialog = false">取消</button>
+        <button type="button" class="button secondary" :disabled="!importFile || importBusy" @click="previewImport">{{ importBusy ? '正在校验…' : '校验文件' }}</button>
+        <button type="button" class="button primary" :disabled="!canExecuteImport || importBusy" @click="executeImport">{{ importBusy ? '正在处理…' : '确认导入' }}</button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="historyDialog" title="SKU 库存调整记录" width="760px">
       <el-table :data="historyRows" class="glass-table"><el-table-column label="时间" width="150"><template #default="{ row }">{{ time(row.createdAt) }}</template></el-table-column><el-table-column prop="skuName" label="SKU" min-width="120" /><el-table-column prop="reason" label="原因" min-width="160" /><el-table-column label="变化" width="150"><template #default="{ row }">{{ row.beforeStock }} → {{ row.afterStock }}（{{ row.delta > 0 ? '+' : '' }}{{ row.delta }}）</template></el-table-column><el-table-column prop="actorName" label="操作人" width="100" /><el-table-column label="操作" width="90"><template #default="{ row }"><button v-if="!row.undoneAt" type="button" class="text-link" @click="undoAdjustment(row)">撤销</button><span v-else class="muted">已撤销</span></template></el-table-column></el-table>
     </el-dialog>
@@ -318,6 +433,18 @@ onMounted(async () => {
 .spec-head { display: flex; justify-content: space-between; align-items: center; margin: 18px 0 10px; }
 .spec-row { display: grid; grid-template-columns: 1fr 2fr 50px; gap: 8px; margin-bottom: 8px; align-items: center; }
 .sku-table { margin-top: 14px; }
+.head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.import-guide { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 16px; border-radius: 16px; background: rgba(196, 91, 60, .08); }
+.import-guide p { margin: 5px 0 0; color: #7d685e; font-size: 12px; line-height: 1.6; }
+.import-file-box { display: grid; gap: 8px; margin-top: 16px; padding: 16px; border: 1px dashed rgba(124, 85, 62, .28); border-radius: 16px; background: rgba(255, 255, 255, .38); }
+.import-file-box label { font-weight: 700; }
+.import-file-box input { max-width: 100%; }
+.import-file-box small { color: #7d685e; font-size: 11px; line-height: 1.6; }
+.import-result { margin-top: 14px; padding: 14px; border-radius: 16px; background: rgba(255, 255, 255, .42); }
+.import-result.valid { background: rgba(61, 139, 105, .1); }
+.import-result.invalid { background: rgba(159, 63, 50, .08); }
+.import-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.import-summary span { color: #7d685e; font-size: 11px; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; }
-@media (max-width: 760px) { .dialog-grid, .dialog-grid.three { grid-template-columns: 1fr; } .spec-row { grid-template-columns: 1fr; } .product-card { flex-direction: column; } }
+@media (max-width: 760px) { .dialog-grid, .dialog-grid.three { grid-template-columns: 1fr; } .spec-row { grid-template-columns: 1fr; } .product-card { flex-direction: column; } .import-guide, .import-summary { align-items: flex-start; flex-direction: column; } }
 </style>

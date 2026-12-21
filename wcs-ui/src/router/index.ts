@@ -38,7 +38,8 @@ const router = createRouter({
         { path: 'community', name: 'community', component: () => import('../views/CommunityView.vue'), meta: { title: '社区运营' } },
         { path: 'forms', name: 'forms', component: () => import('../views/FormsView.vue'), meta: { title: '问卷' } },
         { path: 'appointments', name: 'appointments', component: () => import('../views/AppointmentsView.vue'), meta: { title: '预约' } },
-        { path: 'wechat', name: 'wechat', component: () => import('../views/WechatView.vue'), meta: { title: '微信能力' } }
+        { path: 'wechat', name: 'wechat', component: () => import('../views/WechatView.vue'), meta: { title: '微信能力' } },
+        { path: ':pathMatch(.*)*', name: 'not-found', component: () => import('../views/NotFoundView.vue'), meta: { title: '页面不存在' } }
       ]
     }
   ]
@@ -51,6 +52,7 @@ router.beforeEach(to => {
   if (to.name === 'login' && auth.token) {
     return isPlatformAdmin ? { name: 'platform-tenants' } : { name: 'dashboard' }
   }
+  if (to.name === 'not-found') return true
   if (auth.token && isPlatformAdmin && !['platform-tenants', 'account'].includes(String(to.name))) {
     return { name: 'platform-tenants' }
   }

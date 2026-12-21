@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import type { OrderPageRow } from '../types'
 import { label } from '../utils/labels'
 
+const route = useRoute()
 const orders = ref<OrderPageRow[]>([])
-const status = ref('')
+const requestedStatus = String(route.query.status || '')
+const status = ref(['PENDING', 'PAID', 'DELIVERING', 'COMPLETED', 'REFUNDED', 'CANCELLED'].includes(requestedStatus) ? requestedStatus : '')
 const loading = ref(true)
 const error = ref('')
 const selectedOrders = ref<OrderPageRow[]>([])

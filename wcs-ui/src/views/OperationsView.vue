@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import { useAuthStore } from '../store/auth'
 import { label } from '../utils/labels'
@@ -11,9 +12,11 @@ import type {
 
 const loading = ref(true)
 const auth = useAuthStore()
+const route = useRoute()
 const canIssueInvoices = computed(() => auth.user?.role === 'OWNER')
 const error = ref('')
-const activeTab = ref('shipping')
+const requestedTab = String(route.query.tab || '')
+const activeTab = ref(['shipping', 'fulfillment', 'after-sales', 'reviews', 'service', 'invoices'].includes(requestedTab) ? requestedTab : 'shipping')
 const shippingTemplates = ref<ShippingTemplateRow[]>([])
 const orders = ref<OrderPageRow[]>([])
 const afterSales = ref<AfterSaleAdminRow[]>([])

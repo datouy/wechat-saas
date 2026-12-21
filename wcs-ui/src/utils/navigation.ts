@@ -6,11 +6,12 @@ export interface NavigationItem {
   label: string
   hint: string
   ownerOnly?: boolean
+  roles?: string[]
   permissions?: string[]
 }
 
 export const ADMIN_NAVIGATION: NavigationItem[] = [
-  { path: '/dashboard', icon: '今', label: '今天', hint: '经营总览', permissions: ['dashboard.view'] },
+  { path: '/dashboard', icon: '今', label: '今天', hint: '经营总览', roles: ['OWNER', 'MANAGER'], permissions: ['dashboard.view'] },
   { path: '/products', icon: '商', label: '商品', hint: '商品与库存', permissions: ['product.manage'] },
   { path: '/categories', icon: '类', label: '分类', hint: '多级分类与排序', permissions: ['product.manage'] },
   { path: '/orders', icon: '单', label: '订单', hint: '订单履约', permissions: ['order.manage', 'order.fulfill'] },
@@ -45,6 +46,7 @@ export const PLATFORM_NAVIGATION: NavigationItem[] = [
 
 export function canAccessNavigation(user: UserInfo | null | undefined, item: NavigationItem): boolean {
   if (!user) return false
+  if (item.roles && !item.roles.includes(user.role)) return false
   if (item.ownerOnly && user.role !== 'OWNER') return false
   if (!item.permissions?.length || user.role === 'OWNER') return true
   const granted = Array.isArray(user.permissions) ? user.permissions : []

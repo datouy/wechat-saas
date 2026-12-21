@@ -64,6 +64,9 @@ public class AccessStateCache {
     public void evictMember(Long tenantId, Long id) {
         evict("member:" + tenantId + ":" + id);
     }
+    public void evictSession(Long tenantId, Long id) {
+        evict("session:" + tenantId + ":" + id);
+    }
     private void putLocal(String key, Object value) {
         if (entries.size() > 20_000) entries.clear();
         entries.put(key, new Entry(value, Instant.now().plus(ttl)));

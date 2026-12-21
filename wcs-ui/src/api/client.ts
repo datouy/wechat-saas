@@ -13,7 +13,7 @@ import type {
   LeaderWithdrawalRow, ReconciliationRow, ReconciliationSummaryRow, AnalyticsReportRow, CommissionRow,
   SeckillRequestRow, AssetRow, StoreRow, WarehouseRow, WarehouseStockRow, TenantQuotaUsageRow
   , UnifiedNotificationRow, NotificationDeliveryRow, RiskEventRow, PrivacyConsentRow, PaymentBillSummaryRow,
-  TokenRefreshResult
+  TokenRefreshResult, AuthSessionRow, ProductImportResult
 } from '../types'
 
 const client = axios.create({
@@ -24,9 +24,15 @@ const client = axios.create({
 let refreshPromise: Promise<string> | null = null
 const rawClient = axios.create({ baseURL: '/api', timeout: 15000 })
 
+function currentSessionHeaders(): Record<string, string> {
+  const refreshToken = localStorage.getItem('wechat_saas_refresh_token')
+  return refreshToken ? { 'X-Refresh-Token': refreshToken } : {}
+}
+
 function saveTokens(result: TokenRefreshResult) {
   localStorage.setItem('wechat_saas_token', result.token)
   localStorage.setItem('wechat_saas_refresh_token', result.refreshToken)
+  window.dispatchEvent(new CustomEvent<TokenRefreshResult>('wechat-saas:tokens-refreshed', { detail: result }))
 }
 
 function clearSession() {
@@ -118,6 +124,17 @@ export const api = {
   logout(refreshToken: string) {
     return rawClient.post('/auth/logout', { refreshToken })
   },
+  sessions() {
+    return unwrap<AuthSessionRow[]>(client.get('/auth/sessions', { headers: currentSessionHeaders() }))
+  },
+  revokeSession(id: number) {
+    return unwrap<void>(client.delete('/auth/sessions/' + id))
+  },
+  revokeOtherSessions() {
+    return unwrap<{ revoked: number }>(client.delete('/auth/sessions/others', {
+      headers: currentSessionHeaders()
+    }))
+  },
   mfaStatus() {
     return unwrap<{ enabled: boolean }>(client.get('/auth/mfa'))
   },
@@ -147,6 +164,17 @@ export const api = {
   },
   createProduct(payload: ProductUpsertPayload) {
     return unwrap<ProductRow>(client.post('/admin/products', payload))
+  },
+  async productImportTemplate() {
+    const response = await client.get<Blob>('/admin/products/import-template', { responseType: 'blob' })
+    return response.data
+  },
+  importProducts(file: File, dryRun = true) {
+    const form = new FormData()
+    form.append('file', file)
+    return unwrap<ProductImportResult>(client.post('/admin/products/import', form, {
+      params: { dryRun }, timeout: 60000
+    }))
   },
   updateProduct(id: number, payload: Partial<ProductUpsertPayload>) {
     return unwrap<ProductRow>(client.put('/admin/products/' + id, payload))

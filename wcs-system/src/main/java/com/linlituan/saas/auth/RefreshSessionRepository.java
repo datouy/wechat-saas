@@ -8,11 +8,32 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 public interface RefreshSessionRepository extends JpaRepository<RefreshSession, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<RefreshSession> findByTokenHash(String tokenHash);
+
+    Optional<RefreshSession> findByTokenHashAndTenantIdAndPrincipalTypeAndPrincipalId(
+            String tokenHash, Long tenantId, String principalType, Long principalId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<RefreshSession> findByIdAndTenantIdAndPrincipalTypeAndPrincipalId(
+            Long id, Long tenantId, String principalType, Long principalId);
+
+    Optional<RefreshSession> findByIdAndTenantIdAndPrincipalTypeAndPrincipalIdAndRevokedAtIsNullAndExpiresAtAfter(
+            Long id, Long tenantId, String principalType, Long principalId, Instant now);
+
+    List<RefreshSession> findByTenantIdAndPrincipalTypeAndPrincipalIdAndRevokedAtIsNullAndExpiresAtAfterOrderByCreatedAtDesc(
+            Long tenantId, String principalType, Long principalId, Instant now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<RefreshSession> findByTenantIdAndPrincipalTypeAndPrincipalIdAndRevokedAtIsNullOrderByIdAsc(
+            Long tenantId, String principalType, Long principalId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<RefreshSession> findByTenantIdAndFamilyIdAndRevokedAtIsNullOrderByIdAsc(Long tenantId, String familyId);
 
     @Modifying
     @Query("update RefreshSession s set s.revokedAt = :now where s.principalType = :type " +

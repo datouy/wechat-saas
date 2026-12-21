@@ -7,6 +7,9 @@ import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +20,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.charset.StandardCharsets;
 
 import java.util.List;
 
@@ -27,10 +34,12 @@ import java.util.List;
 public class ProductController {
     private final ProductService service;
     private final ProductSearchService search;
+    private final ProductCsvImportService imports;
 
-    public ProductController(ProductService service, ProductSearchService search) {
+    public ProductController(ProductService service, ProductSearchService search, ProductCsvImportService imports) {
         this.service = service;
         this.search = search;
+        this.imports = imports;
     }
 
     @GetMapping
@@ -50,6 +59,21 @@ public class ProductController {
     public ApiResponse<ProductDtos.ProductView> detail(@PathVariable Long id) {
         Long tenantId = TenantContext.require().tenantId();
         return ApiResponse.ok(service.detailView(service.require(tenantId, id)));
+    }
+
+    @GetMapping("/import-template")
+    public ResponseEntity<byte[]> importTemplate() {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=products-import-template.csv")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(imports.template());
+    }
+
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<ProductCsvImportService.ImportResult> importCsv(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(defaultValue = "true") boolean dryRun) {
+        return ApiResponse.ok(imports.importCsv(TenantContext.require().tenantId(), file, dryRun));
     }
 
     @PostMapping

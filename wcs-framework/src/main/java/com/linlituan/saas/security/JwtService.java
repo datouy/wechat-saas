@@ -28,8 +28,13 @@ public class JwtService {
     }
 
     public String issue(Long userId, Long tenantId, String username, String role, long tokenVersion) {
+        return issue(userId, tenantId, username, role, tokenVersion, null);
+    }
+
+    public String issue(Long userId, Long tenantId, String username, String role, long tokenVersion,
+                        Long sessionId) {
         Instant now = Instant.now();
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .claim("tenantId", tenantId)
@@ -37,9 +42,9 @@ public class JwtService {
                 .claim("role", role)
                 .claim("ver", tokenVersion)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(accessExpirationMinutes, ChronoUnit.MINUTES)))
-                .signWith(key)
-                .compact();
+                .expiration(Date.from(now.plus(accessExpirationMinutes, ChronoUnit.MINUTES)));
+        if (sessionId != null) builder.claim("sid", sessionId);
+        return builder.signWith(key).compact();
     }
 
     public String issue(Long userId, Long tenantId, String username, String role) {

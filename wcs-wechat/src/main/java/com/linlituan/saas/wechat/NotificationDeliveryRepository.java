@@ -17,6 +17,7 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
     List<NotificationDelivery> findExpiredClaims(@org.springframework.data.repository.query.Param("expired") java.time.Instant expired,
                                                  org.springframework.data.domain.Pageable pageable);
     List<NotificationDelivery> findByNotificationIdOrderByCreatedAtAsc(Long notificationId);
+    long countByTenantIdAndStatus(Long tenantId, String status);
 
     @Modifying
     @Query("update NotificationDelivery d set d.status = 'SENDING', d.claimOwner = :owner, d.claimedAt = :now " +

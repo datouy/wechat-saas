@@ -2,6 +2,7 @@ package com.linlituan.saas.tenant;
 
 import com.linlituan.saas.auth.UserAccount;
 import com.linlituan.saas.auth.UserAccountRepository;
+import com.linlituan.saas.auth.PasswordPolicy;
 import com.linlituan.saas.common.ApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -38,6 +39,7 @@ public class TenantProvisioningService {
 
     @Transactional
     public Tenant provision(CreateTenantRequest request) {
+        validateProvision(request);
         String code = request.code().trim();
         if (tenants.findByCode(code).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "TENANT_EXISTS", "租户标识已存在");
@@ -115,9 +117,47 @@ public class TenantProvisioningService {
         return value == null ? fallback : Math.max(1, value);
     }
 
-    public record CreateTenantRequest(String code, String name, String ownerUsername,
-                                      String ownerPassword, String ownerDisplayName,
-                                      Instant expiresAt, String planCode) {
+    private void validateProvision(CreateTenantRequest request) {
+        if (request == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "租户与负责人信息不完整");
+        }
+        String code = request.code() == null ? "" : request.code().trim();
+        if (!code.matches("^[a-z0-9][a-z0-9-]{1,39}$")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TENANT_CODE_INVALID",
+                    "租户标识需为 2-40 位小写字母、数字或连字符，且不能以连字符开头");
+        }
+        requireText(request.name(), 80, "租户名称");
+        requireText(request.ownerUsername(), 64, "负责人账号");
+        requireText(request.ownerDisplayName(), 80, "负责人姓名");
+        PasswordPolicy.requireStrong(request.ownerPassword());
+        if (request.planCode() != null && request.planCode().trim().length() > 48) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PLAN_INVALID", "套餐编码过长");
+        }
+    }
+
+    private void requireText(String value, int max, String field) {
+        if (value == null || value.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", field + "不能为空");
+        }
+        if (value.trim().length() > max) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", field + "不能超过 " + max + " 个字符");
+        }
+    }
+
+    public record CreateTenantRequest(
+            @jakarta.validation.constraints.NotBlank(message = "请输入租户标识")
+            @jakarta.validation.constraints.Pattern(regexp = "^[a-z0-9][a-z0-9-]{1,39}$", message = "租户标识格式不正确")
+            String code,
+            @jakarta.validation.constraints.NotBlank(message = "请输入租户名称")
+            @jakarta.validation.constraints.Size(max = 80, message = "租户名称不能超过 80 个字符") String name,
+            @jakarta.validation.constraints.NotBlank(message = "请输入负责人账号")
+            @jakarta.validation.constraints.Size(max = 64, message = "负责人账号不能超过 64 个字符") String ownerUsername,
+            @jakarta.validation.constraints.NotBlank(message = "请输入负责人初始密码")
+            @jakarta.validation.constraints.Size(max = 64, message = "负责人初始密码不能超过 64 个字符") String ownerPassword,
+            @jakarta.validation.constraints.NotBlank(message = "请输入负责人姓名")
+            @jakarta.validation.constraints.Size(max = 80, message = "负责人姓名不能超过 80 个字符") String ownerDisplayName,
+            Instant expiresAt,
+            @jakarta.validation.constraints.Size(max = 48, message = "套餐编码不能超过 48 个字符") String planCode) {
     }
 
     public record LifecycleRequest(String status, Instant expiresAt) {

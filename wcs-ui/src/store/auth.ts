@@ -70,6 +70,12 @@ export const useAuthStore = defineStore('auth', {
       this.clear()
       if (refreshToken) void api.logout(refreshToken).catch(() => undefined)
     },
+    syncTokens(tokens: { token: string; refreshToken: string }) {
+      this.token = tokens.token
+      this.refreshToken = tokens.refreshToken
+      localStorage.setItem('wechat_saas_token', tokens.token)
+      localStorage.setItem('wechat_saas_refresh_token', tokens.refreshToken)
+    },
     clear() {
       this.token = ''
       this.refreshToken = ''

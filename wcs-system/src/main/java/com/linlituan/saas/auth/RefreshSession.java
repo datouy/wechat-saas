@@ -31,6 +31,12 @@ public class RefreshSession implements TenantScoped {
     private String tokenHash;
     @Column(length = 64)
     private String replacedByHash;
+    @Column(length = 120)
+    private String clientLabel;
+    @Column(length = 64)
+    private String ipAddress;
+    @Column(length = 512)
+    private String userAgent;
     @Column(nullable = false)
     private Long tokenVersion;
     @Column(nullable = false)

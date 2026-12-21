@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -53,8 +54,13 @@ public class AuthService {
 
     @Transactional
     public AuthDtos.LoginResponse login(AuthDtos.LoginRequest request, String clientAddress) {
+        return login(request, ClientDeviceDescriptor.of(clientAddress, null));
+    }
+
+    @Transactional
+    public AuthDtos.LoginResponse login(AuthDtos.LoginRequest request, ClientDeviceDescriptor device) {
         String accountKey = accountKey(request.tenantCode(), request.username());
-        String addressKey = "ip:" + (clientAddress == null ? "unknown" : clientAddress);
+        String addressKey = "ip:" + (device == null || device.ipAddress() == null ? "unknown" : device.ipAddress());
         loginGuard.assertAllowed(accountKey, 5, Duration.ofMinutes(15));
         loginGuard.assertAllowed(addressKey, 25, Duration.ofMinutes(10));
         if (!PasswordPolicy.fitsBcrypt(request.password())) throw invalidCredentials();
@@ -88,8 +94,10 @@ public class AuthService {
         }
         loginGuard.success(accountKey);
         long version = version(user);
-        String access = jwtService.issue(user.getId(), user.getTenantId(), user.getUsername(), user.getRole(), version);
-        RefreshTokenService.Issued refresh = refreshTokens.issue(ADMIN, user.getId(), user.getTenantId(), version);
+        RefreshTokenService.Issued refresh = refreshTokens.issue(ADMIN, user.getId(), user.getTenantId(), version,
+                device == null ? ClientDeviceDescriptor.unknown() : device);
+        String access = jwtService.issue(user.getId(), user.getTenantId(), user.getUsername(), user.getRole(),
+                version, refresh.sessionId());
         return new AuthDtos.LoginResponse(access, refresh.refreshToken(), jwtService.accessExpirationSeconds(),
                 toView(user), tenantView(tenant), Boolean.TRUE.equals(user.getMfaEnabled()));
     }
@@ -103,12 +111,39 @@ public class AuthService {
         });
         UserAccount user = users.findByIdAndTenantId(rotated.principal().id(), rotated.principal().tenantId())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "REFRESH_INVALID", "登录状态已失效，请重新登录"));
-        String access = jwtService.issue(user.getId(), user.getTenantId(), user.getUsername(), user.getRole(), version(user));
+        String access = jwtService.issue(user.getId(), user.getTenantId(), user.getUsername(), user.getRole(),
+                version(user), rotated.sessionId());
         return new AuthDtos.RefreshResponse(access, rotated.refreshToken(), jwtService.accessExpirationSeconds());
     }
 
     public void logout(String refreshToken) {
         refreshTokens.revoke(refreshToken);
+    }
+
+    public List<AuthDtos.SessionView> sessions(String currentRefreshToken) {
+        TenantContext.Context context = TenantContext.require();
+        UserAccount user = users.findByIdAndTenantId(context.userId(), context.tenantId())
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "ACCOUNT_UNAVAILABLE", "账号不存在"));
+        Long currentId = refreshTokens.currentSessionId(ADMIN, user.getId(), user.getTenantId(), currentRefreshToken);
+        return refreshTokens.activeSessions(ADMIN, user.getId(), user.getTenantId()).stream()
+                .map(session -> new AuthDtos.SessionView(session.getId(),
+                        session.getClientLabel() == null || session.getClientLabel().isBlank()
+                                ? "未知设备" : session.getClientLabel(),
+                        session.getIpAddress(), session.getCreatedAt(),
+                        session.getLastUsedAt() == null ? session.getCreatedAt() : session.getLastUsedAt(),
+                        session.getExpiresAt(), session.getId().equals(currentId)))
+                .toList();
+    }
+
+    public void revokeSession(Long sessionId) {
+        TenantContext.Context context = TenantContext.require();
+        refreshTokens.revokeSession(ADMIN, context.userId(), context.tenantId(), sessionId);
+    }
+
+    public AuthDtos.RevokedSessions revokeOtherSessions(String currentRefreshToken) {
+        TenantContext.Context context = TenantContext.require();
+        Long currentId = refreshTokens.currentSessionId(ADMIN, context.userId(), context.tenantId(), currentRefreshToken);
+        return new AuthDtos.RevokedSessions(refreshTokens.revokeOthers(ADMIN, context.userId(), context.tenantId(), currentId));
     }
 
     @Transactional
@@ -208,7 +243,7 @@ public class AuthService {
 
     private void invalidateSessions(UserAccount user) {
         user.setTokenVersion(version(user) + 1);
-        refreshTokens.revokeAll(ADMIN, user.getId());
+        refreshTokens.revokeAll(ADMIN, user.getId(), user.getTenantId());
         accessCache.evictUser(user.getTenantId(), user.getId());
     }
 

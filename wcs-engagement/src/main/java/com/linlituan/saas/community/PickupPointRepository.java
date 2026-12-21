@@ -13,6 +13,7 @@ public interface PickupPointRepository extends JpaRepository<PickupPoint, Long> 
     List<PickupPoint> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<PickupPoint> findByTenantIdAndEnabledTrueOrderByCreatedAtDesc(Long tenantId);
     Optional<PickupPoint> findByIdAndTenantId(Long id, Long tenantId);
+    long countByTenantIdAndEnabledTrue(Long tenantId);
     Optional<PickupPoint> findByIdAndTenantIdAndEnabledTrue(Long id, Long tenantId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

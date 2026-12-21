@@ -1,15 +1,76 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api/client'
 import { useAuthStore } from '../store/auth'
 import { roleLabel } from '../utils/labels'
+import type { AuthSessionRow } from '../types'
 
 const auth = useAuthStore()
 const saving = ref(false)
 const form = reactive({ currentPassword: '', newPassword: '', confirmPassword: '' })
 const mfa = reactive({ enabled: false, secret: '', uri: '', code: '', password: '', loading: false })
 const isPlatformAdmin = auth.user?.role === 'PLATFORM_ADMIN'
+const sessions = ref<AuthSessionRow[]>([])
+const sessionsLoading = ref(true)
+const sessionsError = ref('')
+const revokingId = ref<number | null>(null)
+const revokingOthers = ref(false)
+
+function formatTime(value: string | null) {
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未记录'
+}
+
+async function loadSessions() {
+  sessionsLoading.value = true
+  sessionsError.value = ''
+  try {
+    sessions.value = await api.sessions()
+  } catch (err) {
+    sessionsError.value = err instanceof Error ? err.message : '登录设备加载失败'
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+
+async function revokeSession(row: AuthSessionRow) {
+  try {
+    await ElMessageBox.confirm(
+      row.current ? '退出后需要重新登录，是否继续？' : `将立即下线“${row.deviceLabel}”，是否继续？`,
+      row.current ? '退出当前设备' : '下线登录设备',
+      { type: 'warning', confirmButtonText: '确认下线', cancelButtonText: '取消' }
+    )
+    revokingId.value = row.id
+    await api.revokeSession(row.id)
+    if (row.current) {
+      auth.logout()
+      location.assign('/login')
+      return
+    }
+    ElMessage.success('该设备已下线')
+    await loadSessions()
+  } catch (err) {
+    if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '下线设备失败')
+  } finally {
+    revokingId.value = null
+  }
+}
+
+async function revokeOtherSessions() {
+  if (!sessions.value.some(item => !item.current)) return
+  try {
+    await ElMessageBox.confirm('其他设备会立即退出登录，当前设备不受影响，是否继续？', '下线其他设备',
+      { type: 'warning', confirmButtonText: '全部下线', cancelButtonText: '取消' })
+    revokingOthers.value = true
+    const result = await api.revokeOtherSessions()
+    ElMessage.success(result.revoked > 0 ? `已下线 ${result.revoked} 台设备` : '没有需要下线的其他设备')
+    await loadSessions()
+  } catch (err) {
+    if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '下线其他设备失败')
+  } finally {
+    revokingOthers.value = false
+  }
+}
 
 async function loadMfa() {
   if (!isPlatformAdmin) return
@@ -49,7 +110,10 @@ async function disableMfa() {
   finally { mfa.loading = false }
 }
 
-onMounted(loadMfa)
+onMounted(() => {
+  void loadMfa()
+  void loadSessions()
+})
 
 async function submit() {
   if (!form.currentPassword) {
@@ -85,6 +149,32 @@ async function submit() {
       <div><p class="eyebrow">账号安全</p><h2>账号安全</h2><p>修改密码或敏感权限后，旧访问令牌和刷新令牌会立即失效。</p></div>
     </section>
     <section class="settings-grid">
+      <article class="glass-card panel-card sessions-card">
+        <div class="sessions-head">
+          <div>
+            <p class="eyebrow">登录设备</p>
+            <h3>设备与会话</h3>
+            <p class="sessions-copy">查看当前账号的登录设备。下线后，该设备的访问令牌和刷新令牌会立即失效。</p>
+          </div>
+          <div class="sessions-actions">
+            <button type="button" class="button ghost small" :disabled="sessionsLoading" @click="loadSessions">刷新</button>
+            <button type="button" class="button secondary small" :disabled="revokingOthers || !sessions.some(item => !item.current)" @click="revokeOtherSessions">{{ revokingOthers ? '正在下线…' : '下线其他设备' }}</button>
+          </div>
+        </div>
+        <p v-if="sessionsError" class="form-error">{{ sessionsError }} <button type="button" class="text-link" @click="loadSessions">重试</button></p>
+        <div v-else-if="sessionsLoading" class="session-loading"><el-skeleton :rows="3" animated /></div>
+        <div v-else class="session-list">
+          <div v-for="item in sessions" :key="item.id" class="session-row">
+            <div class="session-icon">{{ item.deviceLabel.includes('Windows') ? '窗' : item.deviceLabel.includes('iPhone') || item.deviceLabel.includes('Android') || item.deviceLabel.includes('鸿蒙') ? '手' : '设' }}</div>
+            <div class="session-main">
+              <div class="session-title"><strong>{{ item.deviceLabel }}</strong><span v-if="item.current" class="current-pill">当前设备</span></div>
+              <div class="session-meta"><span>IP {{ item.ipAddress || '未记录' }}</span><span>最近活动 {{ formatTime(item.lastActiveAt) }}</span><span>有效期至 {{ formatTime(item.expiresAt) }}</span></div>
+            </div>
+            <button type="button" class="text-link danger" :disabled="revokingId === item.id" @click="revokeSession(item)">{{ revokingId === item.id ? '处理中…' : item.current ? '退出' : '下线' }}</button>
+          </div>
+          <p v-if="!sessions.length" class="sessions-empty">暂无有效登录设备</p>
+        </div>
+      </article>
       <article class="glass-card panel-card" v-tilt>
         <p class="eyebrow">个人资料</p>
         <h3>{{ auth.user?.displayName || auth.user?.username }}</h3>
@@ -132,4 +222,23 @@ async function submit() {
 .mfa-copy { color: #7d685e; line-height: 1.65; }
 .mfa-secret { margin: 14px 0; padding: 14px; overflow-wrap: anywhere; border-radius: 14px; background: #f5eee8; }
 .mfa-card .el-input { margin: 10px 0; }
+.sessions-card { grid-column: 1 / -1; }
+.sessions-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.sessions-head h3 { margin: 0 0 6px; }
+.sessions-copy, .sessions-empty { margin: 0; color: #7d685e; font-size: 12px; line-height: 1.65; }
+.sessions-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.session-loading { margin-top: 18px; }
+.session-list { display: grid; gap: 10px; margin-top: 18px; }
+.session-row { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 13px 14px; border: 1px solid rgba(124, 85, 62, .12); border-radius: 16px; background: rgba(255, 255, 255, .34); }
+.session-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px; background: rgba(196, 91, 60, .13); color: #a7462e; font-weight: 700; }
+.session-title { display: flex; align-items: center; gap: 8px; }
+.current-pill { padding: 2px 7px; border-radius: 999px; background: rgba(61, 139, 105, .14); color: #2d7657; font-size: 10px; font-weight: 700; }
+.session-meta { display: flex; flex-wrap: wrap; gap: 5px 14px; margin-top: 5px; color: #7d685e; font-size: 11px; }
+.session-row .danger { color: #9f3f32; }
+@media (max-width: 640px) {
+  .sessions-head { flex-direction: column; }
+  .sessions-actions { justify-content: flex-start; }
+  .session-row { grid-template-columns: 38px minmax(0, 1fr); }
+  .session-row > .text-link { grid-column: 2; justify-self: start; }
+}
 </style>
