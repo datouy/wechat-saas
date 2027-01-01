@@ -18,6 +18,7 @@ data/
 archive/
 backups/
 work/
+release/
 
 # Local smoke-test output and temporary databases
 tests/runtime-smoke/
