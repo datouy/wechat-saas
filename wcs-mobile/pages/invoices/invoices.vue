@@ -2,6 +2,7 @@
 import { onLoad } from '@dcloudio/uni-app'
 import { reactive, ref } from 'vue'
 import { api } from '../../api/client'
+import { formatDateTime } from '../../utils/datetime'
 import { label } from '../../utils/labels'
 
 const invoices = ref([])
@@ -12,7 +13,7 @@ const submitting = ref(false)
 const form = reactive({ orderId: '', invoiceType: 'PERSONAL', title: '', taxNo: '', email: '' })
 
 function time(value) {
-  return value ? String(value).replace('T', ' ').slice(0, 16) : ''
+  return formatDateTime(value)
 }
 
 async function load(preferredOrderId) {

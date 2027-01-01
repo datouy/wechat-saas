@@ -116,28 +116,46 @@ public class DashboardInsightsService {
 
     private List<OnboardingTask> onboarding(Long tenantId, String role, Set<String> granted) {
         List<OnboardingTask> tasks = new ArrayList<>();
+        // Store pickup point is the primary fulfilment mode in community group buying.
+        // Only mark fulfilment ready when customers can actually choose a pickup point or home shipping.
+        if (has(granted, "community.manage") || has(granted, "order.manage") || has(granted, "store.manage")) {
+            boolean hasPickup = pickupPoints.countByTenantIdAndEnabledTrue(tenantId) > 0;
+            boolean hasShipping = shippingTemplates.countByTenantIdAndEnabledTrue(tenantId) > 0;
+            String route = has(granted, "community.manage") ? "/operations?tab=pickup" : "/operations?tab=shipping";
+            String detail = hasPickup
+                    ? (hasShipping ? "顾客可选社区自提，也可送货上门。" : "顾客可正常选择社区自提点（自提免运费）。")
+                    : (hasShipping ? "已开通送货上门；若主营社区自提，请继续添加自提点。" : "先建一个自提点，顾客下单时才能选“自提”。");
+            tasks.add(new OnboardingTask("fulfillment", "配置自提点或配送",
+                    detail,
+                    route, hasPickup ? "查看自提点" : "去建自提点", hasPickup || hasShipping));
+        }
         if (has(granted, "product.manage")) {
             tasks.add(new OnboardingTask("categories", "建立商品分类", "先搭好分类，顾客更容易找到商品。",
                     "/categories", "去分类", categories.countByTenantIdAndEnabledTrue(tenantId) > 0));
             tasks.add(new OnboardingTask("products", "上架首个商品", "完善价格、库存和图片后即可开始销售。",
                     "/products", "去上架", products.countByTenantIdAndOnSaleTrue(tenantId) > 0));
         }
-        if (has(granted, "store.manage") || has(granted, "community.manage")) {
-            boolean configured = pickupPoints.countByTenantIdAndEnabledTrue(tenantId) > 0
-                    || shippingTemplates.countByTenantIdAndEnabledTrue(tenantId) > 0;
-            tasks.add(new OnboardingTask("fulfillment", "配置履约方式", "启用自提点或配送运费模板，订单才能顺利履约。",
-                    "/operations", "去配置", configured));
-        }
         if (has(granted, "marketing.manage")) {
             tasks.add(new OnboardingTask("coupon", "准备首个优惠券", "用新客券或复购券完成第一次营销触达。",
                     "/coupons", "去创建", coupons.countByTenantId(tenantId) > 0));
         }
         if (has(granted, "wechat.manage")) {
-            boolean configured = wechatConfigs.findByTenantId(tenantId)
-                    .map(config -> config.getAppId() != null && !config.getAppId().isBlank())
-                    .orElse(false);
-            tasks.add(new OnboardingTask("wechat", "接入微信能力", "配置小程序 AppID 后可使用微信登录、支付和订阅消息。",
-                    "/wechat", "去配置", configured));
+            boolean configured = wechatConfigs.findByTenantId(tenantId).map(config -> {
+                boolean payReady = Boolean.TRUE.equals(config.getPaymentEnabled())
+                        && !Boolean.TRUE.equals(config.getMock())
+                        && config.getAppId() != null && !config.getAppId().isBlank()
+                        && config.getMchId() != null && !config.getMchId().isBlank()
+                        && config.getApiV3KeyCipher() != null && !config.getApiV3KeyCipher().isBlank()
+                        && config.getPrivateKeyCipher() != null && !config.getPrivateKeyCipher().isBlank()
+                        && config.getNotifyUrl() != null && config.getNotifyUrl().startsWith("https://");
+                boolean loginOnly = Boolean.FALSE.equals(config.getMock())
+                        && config.getAppId() != null && !config.getAppId().isBlank()
+                        && config.getAppSecretCipher() != null && !config.getAppSecretCipher().isBlank();
+                return payReady || loginOnly;
+            }).orElse(false);
+            tasks.add(new OnboardingTask("wechat", "接入微信登录与收款",
+                    configured ? "微信能力已配置。" : "填写 AppID/密钥并通过配置自检，或用平台收款前完成真实支付联调。",
+                    "/wechat", configured ? "查看配置" : "去配置并自检", configured));
         }
         if ("OWNER".equals(role) && has(granted, "staff.manage")) {
             long staff = users.countByTenantIdAndRoleIn(tenantId, Set.of("OWNER", "MANAGER", "FULFILLMENT"));
@@ -145,7 +163,7 @@ public class DashboardInsightsService {
                     "/users", "去邀请", staff > 1));
         }
         tasks.add(new OnboardingTask("first-order", "完成首笔订单", "走通浏览、下单、支付和履约的完整链路。",
-                "/orders", "查看订单", orders.countByTenantId(tenantId) > 0));
+                "/orders?status=PAID", "查看已付订单", orders.countByTenantIdAndPaidAtIsNotNull(tenantId) > 0));
         return tasks;
     }
 

@@ -1,6 +1,7 @@
 package com.linlituan.saas.community;
 
 import com.linlituan.saas.tenant.TenantScoped;
+import com.linlituan.saas.security.SensitiveStringConverter;
 import org.hibernate.annotations.Filter;
 
 
@@ -22,9 +23,12 @@ public class LeaderWithdrawal implements TenantScoped {
     @Column(nullable = false) private Long leaderId;
     @Column(nullable = false) private Long memberId;
     @Column(nullable = false) private Long amountCent;
-    @Column(nullable = false, length = 80) private String accountName;
-    @Column(nullable = false, length = 120) private String accountNo;
-    @Column(length = 120) private String bankName;
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(nullable = false, length = 160) private String accountName;
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(nullable = false, length = 256) private String accountNo;
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(length = 256) private String bankName;
     @Column(nullable = false, length = 24) private String status = "REQUESTED";
     @Column(length = 300) private String reviewNote;
     private Long reviewedBy;

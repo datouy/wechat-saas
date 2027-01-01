@@ -16,6 +16,10 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     Optional<Member> findByIdAndTenantId(Long id, Long tenantId);
     java.util.List<Member> findByIdInAndTenantId(java.util.Collection<Long> ids, Long tenantId);
     Optional<Member> findByTenantIdAndOpenid(Long tenantId, String openid);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Member m where m.tenantId = :tenantId and m.openid = :openid")
+    Optional<Member> findByTenantIdAndOpenidForUpdate(@Param("tenantId") Long tenantId,
+                                                      @Param("openid") String openid);
     long countByTenantId(Long tenantId);
     java.util.List<Member> findByTenantId(Long tenantId);
     java.util.List<Member> findByTenantIdAndLevelId(Long tenantId, Long levelId);

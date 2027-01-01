@@ -232,6 +232,12 @@ export const api = {
       header: { 'Idempotency-Key': idempotencyKey }
     })
   },
+  quoteOrder(payload, seckill = false) {
+    return request('/member/orders/quote' + (seckill ? '?seckill=true' : ''), {
+      method: 'POST',
+      data: payload
+    })
+  },
   orders() {
     return request('/member/orders')
   },
@@ -249,6 +255,9 @@ export const api = {
   },
   syncPayment(id) {
     return request('/member/payments/orders/' + id + '/sync', { method: 'POST', data: {} })
+  },
+  cancelOrder(id, reason) {
+    return request('/member/orders/' + id + '/cancel', { method: 'POST', data: { reason: reason || '用户主动取消' } })
   },
   afterSales() {
     return request('/member/after-sales')
@@ -324,6 +333,33 @@ export const api = {
   },
   savePrivacyConsent(payload) {
     return request('/member/privacy/consent', { method: 'POST', data: payload })
+  },
+  exportPrivacyData() {
+    return request('/member/privacy/export')
+  },
+  closePrivacyAccount(confirmation) {
+    return request('/member/privacy/account/close', { method: 'POST', data: { confirmation } })
+  },
+  uploadPrivateAsset(filePath) {
+    return new Promise((resolve, reject) => {
+      uni.uploadFile({
+        url: BASE_URL + '/member/assets',
+        filePath,
+        name: 'file',
+        header: token() ? { Authorization: 'Bearer ' + token() } : {},
+        timeout: 30000,
+        success(response) {
+          let body = response.data
+          try { body = typeof body === 'string' ? JSON.parse(body) : body } catch { /* keep raw response */ }
+          if (response.statusCode >= 200 && response.statusCode < 300 && body?.success) {
+            resolve(body.data)
+          } else {
+            reject(new Error(body?.message || '凭证上传失败，请稍后重试'))
+          }
+        },
+        fail(error) { reject(networkError(error)) }
+      })
+    })
   },
   storefront() {
     return request('/member/storefront')

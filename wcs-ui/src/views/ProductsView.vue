@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
@@ -15,6 +15,10 @@ const keyword = ref('')
 const categoryId = ref<number | null>(null)
 const sort = ref('sales_desc')
 const filter = ref<'all' | 'on_sale' | 'low_stock'>(route.query.lowStock === 'true' ? 'low_stock' : 'all')
+watch(() => route.query.lowStock, val => {
+  const next = val === 'true' ? 'low_stock' : (filter.value === 'low_stock' ? 'all' : filter.value)
+  if (next !== filter.value) { filter.value = next; void load(true) }
+})
 const page = ref(1)
 const pageSize = 20
 const total = ref(0)

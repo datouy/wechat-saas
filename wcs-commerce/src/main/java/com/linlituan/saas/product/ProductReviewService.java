@@ -34,7 +34,13 @@ public class ProductReviewService {
 
     @Transactional
     public ReviewDtos.View create(Long tenantId, Long memberId, ReviewDtos.CreateRequest request) {
-        OrderItem item = orderItems.findById(request.orderItemId())
+        if (request == null || request.orderItemId() == null || request.rating() == null
+                || request.content() == null || request.content().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "订单商品、评分和评价内容不能为空");
+        }
+        // This is deliberately the first read. It is a locking/current read, so a second
+        // request waits for the first review and then its existence check sees the committed row.
+        OrderItem item = orderItems.findByIdForUpdate(request.orderItemId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单商品不存在"));
         Order order = orders.findByIdAndTenantId(item.getOrderId(), tenantId)
                 .filter(row -> row.getMemberId().equals(memberId))
@@ -67,7 +73,13 @@ public class ProductReviewService {
     }
 
     public List<ReviewDtos.View> adminList(Long tenantId) {
-        return reviews.findByTenantIdOrderByCreatedAtDesc(tenantId).stream().map(this::view).toList();
+        return adminList(tenantId, 0, 100);
+    }
+
+    public List<ReviewDtos.View> adminList(Long tenantId, int page, int size) {
+        return reviews.findByTenantIdOrderByCreatedAtDesc(tenantId,
+                        org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(200, Math.max(1, size))))
+                .getContent().stream().map(this::view).toList();
     }
 
     @Transactional

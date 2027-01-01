@@ -1,0 +1,60 @@
+groups:
+  - name: wechat-saas-availability
+    rules:
+      - alert: WechatSaasBackendDown
+        expr: up{job="wcs-admin"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "邻里团后端不可用"
+          description: "Prometheus 连续 2 分钟无法抓取 wcs-admin，请检查容器、数据库、Redis 与反向代理。"
+
+      - alert: WechatSaasHigh5xxRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="wcs-admin",status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(http_server_requests_seconds_count{job="wcs-admin"}[5m])), 0.001)
+          > 0.02
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "邻里团接口 5xx 比例超过 2%"
+          description: "最近 5 分钟服务端错误比例过高，请结合 X-Request-Id 排查日志与数据库连接。"
+
+      - alert: WechatSaasSlowRequests
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_server_requests_seconds_bucket{job="wcs-admin"}[5m])) by (le)
+          ) > 1.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "邻里团接口 P95 超过 1.5 秒"
+          description: "请检查慢查询、锁等待、外部支付或物流接口耗时。"
+
+  - name: wechat-saas-resources
+    rules:
+      - alert: WechatSaasJvmHeapHigh
+        expr: |
+          sum(jvm_memory_used_bytes{job="wcs-admin",area="heap"})
+          /
+          clamp_min(sum(jvm_memory_max_bytes{job="wcs-admin",area="heap"}), 1)
+          > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "邻里团 JVM 堆内存超过 85%"
+          description: "请检查大导出、全量列表、消息积压或内存泄漏。"
+
+      - alert: WechatSaasDatabasePoolWaiting
+        expr: max(hikaricp_connections_pending{job="wcs-admin"}) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "邻里团数据库连接池持续等待"
+          description: "存在等待数据库连接的请求，请检查慢查询、连接池大小和数据库负载。"

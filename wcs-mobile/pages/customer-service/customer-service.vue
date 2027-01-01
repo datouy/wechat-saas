@@ -2,6 +2,7 @@
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { nextTick, ref } from 'vue'
 import { api } from '../../api/client'
+import { formatDateTime } from '../../utils/datetime'
 
 const conversation = ref(null)
 const content = ref('')
@@ -12,7 +13,7 @@ const scrollTarget = ref('')
 let timer = null
 
 function time(value) {
-  return value ? String(value).replace('T', ' ').slice(5, 16) : ''
+  return formatDateTime(value, { compact: true })
 }
 
 async function load(silent = false) {

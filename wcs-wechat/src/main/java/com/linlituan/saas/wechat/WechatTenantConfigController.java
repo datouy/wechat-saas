@@ -24,6 +24,11 @@ public class WechatTenantConfigController {
     @PutMapping
     public ApiResponse<TenantWechatConfigService.AdminView> update(
             @RequestBody TenantWechatConfigService.UpdateRequest request) {
-        return ApiResponse.ok(configs.update(TenantContext.require().tenantId(), request));
+        return ApiResponse.ok(configs.updateForAdmin(TenantContext.require().tenantId(), request));
+    }
+
+    @PostMapping("/probe")
+    public ApiResponse<TenantWechatConfigService.WechatConnectivityProbe> probe() {
+        return ApiResponse.ok(configs.probe(TenantContext.require().tenantId()));
     }
 }

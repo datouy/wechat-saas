@@ -120,8 +120,8 @@ async function submit() {
     ElMessage.warning('请输入当前密码')
     return
   }
-  if (form.newPassword.length < 8) {
-    ElMessage.warning('新密码至少 8 位')
+  if (form.newPassword.length < 10) {
+    ElMessage.warning('新密码至少 10 位，并同时包含字母和数字')
     return
   }
   if (form.newPassword !== form.confirmPassword) {
@@ -205,7 +205,7 @@ async function submit() {
         <h3>修改密码</h3>
         <el-form label-position="top" @submit.prevent="submit">
           <el-form-item label="当前密码"><el-input v-model="form.currentPassword" type="password" show-password autocomplete="current-password" /></el-form-item>
-          <el-form-item label="新密码"><el-input v-model="form.newPassword" type="password" show-password autocomplete="new-password" placeholder="至少 8 位" /></el-form-item>
+          <el-form-item label="新密码"><el-input v-model="form.newPassword" type="password" show-password autocomplete="new-password" placeholder="至少 10 位，包含字母和数字" /></el-form-item>
           <el-form-item label="确认新密码"><el-input v-model="form.confirmPassword" type="password" show-password autocomplete="new-password" /></el-form-item>
           <button type="button" class="button primary" :disabled="saving" @click="submit">{{ saving ? '正在保存…' : '更新密码' }}</button>
         </el-form>

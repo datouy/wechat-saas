@@ -43,7 +43,9 @@ public class SeckillOrderService {
         if (body == null || body.quantity() == null || body.quantity() <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "请选择秒杀购买数量");
         }
-        members.findByIdAndTenantId(memberId, tenantId)
+        // Serialize duplicate submits from one member before reading the idempotency key. The
+        // database unique key then becomes a last line of defence instead of a double-click 500.
+        members.findByIdAndTenantIdForUpdate(memberId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
         risk.check(tenantId, memberId, "SECKILL_ORDER", "MARKETING_ACTIVITY", String.valueOf(activityId));
         MarketingActivity activity = activities.findByIdAndTenantId(activityId, tenantId)

@@ -51,9 +51,10 @@ public class LeaderFinanceService {
         accounts.save(account);
     }
 
+    @Transactional
     public LeaderAccount account(Long tenantId, Long memberId) {
         Leader leader = leaderForMember(tenantId, memberId);
-        return accounts.findByTenantIdAndLeaderId(tenantId, leader.getId()).orElseGet(() -> create(tenantId, leader.getId()));
+        return accountForUpdate(tenantId, leader.getId());
     }
 
     public List<LeaderWithdrawal> mine(Long tenantId, Long memberId) {
@@ -80,14 +81,20 @@ public class LeaderFinanceService {
         withdrawal.setLeaderId(leader.getId());
         withdrawal.setMemberId(memberId);
         withdrawal.setAmountCent(amount);
-        withdrawal.setAccountName(request.accountName().trim());
-        withdrawal.setAccountNo(request.accountNo().trim());
-        withdrawal.setBankName(request.bankName());
+        withdrawal.setAccountName(trim(request.accountName(), 160));
+        withdrawal.setAccountNo(trim(request.accountNo(), 256));
+        withdrawal.setBankName(trim(request.bankName(), 256));
         withdrawal.setStatus("REQUESTED");
         return withdrawals.save(withdrawal);
     }
 
-    public List<LeaderWithdrawal> list(Long tenantId) { return withdrawals.findByTenantIdOrderByCreatedAtDesc(tenantId); }
+    public List<LeaderWithdrawal> list(Long tenantId) { return list(tenantId, 0, 100); }
+
+    public List<LeaderWithdrawal> list(Long tenantId, int page, int size) {
+        return withdrawals.findByTenantIdOrderByCreatedAtDesc(tenantId,
+                org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(200, Math.max(1, size))))
+                .getContent();
+    }
 
     @Transactional
     public LeaderWithdrawal review(Long tenantId, Long id, boolean approved, String note) {
@@ -105,7 +112,7 @@ public class LeaderFinanceService {
             account.setAvailableCent(account.getAvailableCent() + withdrawal.getAmountCent());
             accounts.save(account);
         }
-        withdrawal.setReviewNote(note);
+        withdrawal.setReviewNote(trim(note, 300));
         withdrawal.setReviewedBy(TenantContext.require().userId());
         withdrawal.setReviewedAt(Instant.now());
         return withdrawals.save(withdrawal);
@@ -128,6 +135,8 @@ public class LeaderFinanceService {
     }
 
     private LeaderAccount accountForUpdate(Long tenantId, Long leaderId) {
+        leaders.findByIdAndTenantIdForUpdate(leaderId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LEADER_NOT_FOUND", "团长不存在"));
         return accounts.findForUpdate(tenantId, leaderId).orElseGet(() -> create(tenantId, leaderId));
     }
 
@@ -144,6 +153,20 @@ public class LeaderFinanceService {
                 .findFirst().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LEADER_NOT_FOUND", "当前会员不是团长"));
     }
 
-    public record WithdrawalRequest(Long amountCent, String accountName, String accountNo, String bankName) { }
-    public record ReviewRequest(boolean approved, String note) { }
+    private String trim(String value, int max) {
+        if (value == null || value.isBlank()) return null;
+        String valueTrimmed = value.trim();
+        return valueTrimmed.substring(0, Math.min(max, valueTrimmed.length()));
+    }
+
+    public record WithdrawalRequest(
+            @jakarta.validation.constraints.NotNull(message = "请输入提现金额")
+            @jakarta.validation.constraints.Positive(message = "提现金额必须大于 0") Long amountCent,
+            @jakarta.validation.constraints.NotBlank(message = "请输入收款人姓名")
+            @jakarta.validation.constraints.Size(max = 160, message = "收款人姓名过长") String accountName,
+            @jakarta.validation.constraints.NotBlank(message = "请输入收款账号")
+            @jakarta.validation.constraints.Size(max = 256, message = "收款账号过长") String accountNo,
+            @jakarta.validation.constraints.Size(max = 256, message = "开户行名称过长") String bankName) { }
+    public record ReviewRequest(boolean approved,
+                                @jakarta.validation.constraints.Size(max = 300, message = "审核说明过长") String note) { }
 }

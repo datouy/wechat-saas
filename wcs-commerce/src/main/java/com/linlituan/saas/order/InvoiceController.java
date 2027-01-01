@@ -1,6 +1,7 @@
 package com.linlituan.saas.order;
 
 import com.linlituan.saas.common.ApiResponse;
+import com.linlituan.saas.common.RequirePermission;
 import com.linlituan.saas.security.TenantContext;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -11,9 +12,12 @@ import java.util.List;
 @RestController
 public class InvoiceController {
     private final InvoiceService service;
+    private final com.linlituan.saas.security.PermissionService permissions;
 
-    public InvoiceController(InvoiceService service) {
+    public InvoiceController(InvoiceService service,
+                             com.linlituan.saas.security.PermissionService permissions) {
         this.service = service;
+        this.permissions = permissions;
     }
 
     @GetMapping("/api/member/invoices")
@@ -32,14 +36,22 @@ public class InvoiceController {
 
     @GetMapping("/api/admin/invoices")
     @PreAuthorize("hasAnyRole('OWNER','MANAGER')")
-    public ApiResponse<List<InvoiceDtos.View>> list() {
-        return ApiResponse.ok(service.list(TenantContext.require().tenantId()));
+    @RequirePermission("order.manage")
+    public ApiResponse<List<InvoiceDtos.View>> list(@RequestParam(defaultValue = "0") int page,
+                                                     @RequestParam(defaultValue = "100") int size) {
+        TenantContext.Context context = TenantContext.require();
+        Long storeId = permissions.currentStoreId(context.tenantId(), context.userId(), context.role());
+        return ApiResponse.ok(service.list(context.tenantId(), storeId, page, size));
     }
 
     @PostMapping("/api/admin/invoices/{id}/issue")
     @PreAuthorize("hasRole('OWNER')")
+    @RequirePermission("order.manage")
     public ApiResponse<InvoiceDtos.View> issue(@PathVariable Long id,
                                                @Valid @RequestBody InvoiceDtos.IssueRequest request) {
-        return ApiResponse.ok(service.issue(TenantContext.require().tenantId(), id, request));
+        TenantContext.Context context = TenantContext.require();
+        service.assertStoreScope(context.tenantId(), id,
+                permissions.currentStoreId(context.tenantId(), context.userId(), context.role()));
+        return ApiResponse.ok(service.issue(context.tenantId(), id, request));
     }
 }

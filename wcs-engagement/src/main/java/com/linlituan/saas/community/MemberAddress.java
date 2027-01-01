@@ -1,6 +1,7 @@
 package com.linlituan.saas.community;
 
 import com.linlituan.saas.tenant.TenantScoped;
+import com.linlituan.saas.security.SensitiveStringConverter;
 import org.hibernate.annotations.Filter;
 
 
@@ -27,9 +28,11 @@ public class MemberAddress implements TenantScoped {
     private Long tenantId;
     @Column(nullable = false)
     private Long memberId;
-    @Column(nullable = false, length = 80)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(nullable = false, length = 160)
     private String receiverName;
-    @Column(nullable = false, length = 32)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(nullable = false, length = 128)
     private String phone;
     @Column(length = 40)
     private String province;
@@ -37,7 +40,8 @@ public class MemberAddress implements TenantScoped {
     private String city;
     @Column(length = 40)
     private String district;
-    @Column(nullable = false, length = 255)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(nullable = false, length = 1024)
     private String detail;
     @Column(nullable = false)
     private Boolean isDefault = false;

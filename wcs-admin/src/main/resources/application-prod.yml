@@ -13,6 +13,8 @@ management:
       show-details: never
 
 app:
+  cookie:
+    secure: true
   production:
     strict: ${APP_PRODUCTION_STRICT:true}
   bootstrap:

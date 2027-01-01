@@ -11,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/member/orders")
@@ -21,15 +22,17 @@ public class MemberOrderController {
     private final OrderItemRepository items;
     private final MemberRepository members;
     private final QrCodeService qrCodes;
+    private final List<PaymentReconcilePort> reconcilePorts;
 
     public MemberOrderController(OrderService service, OrderRepository orders,
                                  OrderItemRepository items, MemberRepository members,
-                                 QrCodeService qrCodes) {
+                                 QrCodeService qrCodes, List<PaymentReconcilePort> reconcilePorts) {
         this.service = service;
         this.orders = orders;
         this.items = items;
         this.members = members;
         this.qrCodes = qrCodes;
+        this.reconcilePorts = reconcilePorts;
     }
 
     @PostMapping
@@ -41,13 +44,40 @@ public class MemberOrderController {
         return ApiResponse.ok(toView(order));
     }
 
+    @PostMapping("/quote")
+    public ApiResponse<MemberOrderDtos.QuoteView> quote(
+            @RequestParam(defaultValue = "false") boolean seckill,
+            @Valid @RequestBody MemberOrderDtos.CreateRequest request) {
+        TenantContext.Context context = TenantContext.require();
+        return ApiResponse.ok(service.quoteForMember(context.tenantId(), context.userId(), request, seckill));
+    }
+
     @GetMapping
     public ApiResponse<List<OrderDtos.OrderView>> list() {
         TenantContext.Context context = TenantContext.require();
         String memberName = members.findByIdAndTenantId(context.userId(), context.tenantId())
                 .map(Member::getNickname).orElse("会员");
-        return ApiResponse.ok(orders.findByTenantIdAndMemberIdOrderByCreatedAtDesc(context.tenantId(), context.userId())
-                .stream().map(order -> toView(order, memberName)).toList());
+        List<Order> rows = orders.findByTenantIdAndMemberIdOrderByCreatedAtDesc(context.tenantId(), context.userId());
+        Map<Long, List<OrderDtos.ItemView>> lines = rows.isEmpty() ? Map.of()
+                : items.findByOrderIdIn(rows.stream().map(Order::getId).collect(java.util.stream.Collectors.toSet()))
+                        .stream().collect(java.util.stream.Collectors.groupingBy(OrderItem::getOrderId,
+                                java.util.stream.Collectors.mapping(i -> new OrderDtos.ItemView(i.getId(), i.getProductId(),
+                                        i.getProductName(), i.getSkuId(), i.getSkuName(), i.getUnitPriceCent(),
+                                        i.getQuantity(), i.getSubtotalCent()), java.util.stream.Collectors.toList())));
+        return ApiResponse.ok(rows.stream().map(order -> withItems(order, memberName,
+                lines.getOrDefault(order.getId(), List.of()))).toList());
+    }
+
+    private OrderDtos.OrderView withItems(Order order, String name, List<OrderDtos.ItemView> itemViews) {
+        OrderDtos.OrderView base = toView(order, name);
+        return new OrderDtos.OrderView(base.id(), base.orderNo(), base.status(), base.paymentMode(),
+                base.goodsAmountCent(), base.shippingFeeCent(), base.payAmountCent(), base.refundedAmountCent(),
+                base.refundProcessingAmountCent(), base.memberName(), base.logisticsCompany(), base.logisticsNo(),
+                base.createdAt(), base.deliveredAt(), base.completedAt(), base.couponAmountCent(),
+                base.marketingDiscountCent(), base.memberDiscountCent(), base.memberLevelName(), base.deliveryType(),
+                base.pickupPointId(), base.pickupPointName(), base.pickupAddress(), base.receiverName(),
+                base.receiverPhone(), base.deliveryAddress(), base.pickupCode(), base.remark(),
+                base.pickupVerifiedAtText(), base.refundStatusSummary(), itemViews);
     }
 
     @GetMapping("/{id}")
@@ -63,7 +93,31 @@ public class MemberOrderController {
                 .toList();
         String memberName = members.findByIdAndTenantId(context.userId(), context.tenantId())
                 .map(Member::getNickname).orElse("会员");
-        return ApiResponse.ok(new OrderDtos.OrderDetail(toView(order, memberName), itemViews, List.of()));
+        List<OrderDtos.RefundView> refundViews = service.refundsForOrder(context.tenantId(), id).stream()
+                .map(r -> new OrderDtos.RefundView(r.getId(), r.getRefundNo(), r.getAmountCent(), r.getReason(), r.getStatus(), r.getCreatedAt(), r.getErrorMessage()))
+                .toList();
+        return ApiResponse.ok(new OrderDtos.OrderDetail(toView(order, memberName), itemViews, refundViews));
+    }
+
+    @PostMapping("/{id}/cancel")
+    public ApiResponse<OrderDtos.OrderView> cancel(@PathVariable Long id,
+                                                   @RequestBody(required = false) java.util.Map<String, String> body) {
+        TenantContext.Context context = TenantContext.require();
+        Order order = orders.findByIdAndTenantId(id, context.tenantId())
+                .filter(item -> item.getMemberId().equals(context.userId()))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
+        String reason = body == null || body.get("reason") == null || body.get("reason").isBlank()
+                ? "用户主动取消订单" : body.get("reason");
+        for (PaymentReconcilePort port : reconcilePorts) {
+            try {
+                port.reconcilePending(context.tenantId(), id);
+            } catch (Exception ex) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_CHECK_FAILED",
+                        "暂时无法确认支付状态，请稍后再试，避免误取消已付款订单");
+            }
+        }
+        Order cancelled = service.cancel(context.tenantId(), id, reason);
+        return ApiResponse.ok(toView(cancelled, "会员"));
     }
 
     @GetMapping("/{id}/pickup-qr")
@@ -87,7 +141,9 @@ public class MemberOrderController {
                 order.getCompletedAt(), order.getCouponAmountCent(), order.getMarketingDiscountCent(),
                 order.getMemberDiscountCent(), order.getMemberLevelName(), order.getDeliveryType(), order.getPickupPointId(),
                 order.getPickupPointName(), order.getPickupAddress(), order.getReceiverName(),
-                order.getReceiverPhone(), order.getDeliveryAddress(), order.getPickupCode());
+                order.getReceiverPhone(), order.getDeliveryAddress(), order.getPickupCode(),
+                order.getRemark(), order.getPickupVerifiedAt() == null ? null : order.getPickupVerifiedAt().toString(),
+                order.getStatus(), List.of());
     }
 }
 

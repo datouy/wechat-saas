@@ -1,6 +1,7 @@
 package com.linlituan.saas.wechat;
 
 import com.linlituan.saas.common.ApiResponse;
+import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.common.NotificationRequested;
 import com.linlituan.saas.security.TenantContext;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -12,9 +13,11 @@ import java.util.Map;
 @RestController
 public class NotificationCenterController {
     private final NotificationCenterService service;
+    private final AuditService audit;
 
-    public NotificationCenterController(NotificationCenterService service) {
+    public NotificationCenterController(NotificationCenterService service, AuditService audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     @GetMapping("/api/member/notifications")
@@ -71,9 +74,14 @@ public class NotificationCenterController {
         int sent = 0;
         for (Long memberId : request.memberIds()) {
             service.send(new NotificationRequested(tenantId, memberId, request.eventCode(),
-                    request.title(), request.content(), request.pagePath(), request.channels()));
+                    request.title(), request.content(), request.pagePath(), request.channels(),
+                    Boolean.TRUE.equals(request.marketing())));
             sent++;
         }
+        audit.record("notification.manual.send", "member", request.memberIds().toString(),
+                Map.of("eventCode", request.eventCode() == null ? "system" : request.eventCode(),
+                        "channels", request.channels() == null ? List.of("IN_APP") : request.channels(),
+                        "marketing", Boolean.TRUE.equals(request.marketing()), "recipientCount", sent));
         return ApiResponse.ok(sent);
     }
 }

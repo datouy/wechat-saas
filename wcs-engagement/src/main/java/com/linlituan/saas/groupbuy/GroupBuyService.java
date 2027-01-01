@@ -69,7 +69,8 @@ public class GroupBuyService implements GroupBuyPricingPort {
         group.setGroupPriceCent(request.groupPriceCent());
         group.setMinParticipants(min);
         group.setMaxParticipants(max);
-        group.setMaxPerMember(1);
+        group.setMaxPerMember(Math.max(1,
+                request.maxPerMember() == null ? 1 : request.maxPerMember()));
         group.setSessionExpireMinutes(Math.max(1,
                 request.sessionExpireMinutes() == null ? 1440 : request.sessionExpireMinutes()));
         group.setStatus("ACTIVE");
@@ -139,7 +140,9 @@ public class GroupBuyService implements GroupBuyPricingPort {
         validateActivityOpen(group);
         GroupBuySessionMember existing = sessionMembers
                 .findByTenantIdAndActivityIdAndMemberId(tenantId, activityId, memberId).orElse(null);
-        if (existing != null) return sessionView(tenantId, requireSession(tenantId, existing.getSessionId()), memberId);
+        if (existing != null && ("PAID".equals(existing.getPaymentStatus()) || existing.getOrderId() != null)) {
+            return sessionView(tenantId, requireSession(tenantId, existing.getSessionId()), memberId);
+        }
 
         GroupBuySession session = new GroupBuySession();
         session.setTenantId(tenantId);
@@ -152,13 +155,17 @@ public class GroupBuyService implements GroupBuyPricingPort {
         session.setEndAt(min(group.getEndAt(), Instant.now().plus(group.getSessionExpireMinutes(), ChronoUnit.MINUTES)));
         sessions.save(session);
 
-        GroupBuySessionMember member = new GroupBuySessionMember();
+        GroupBuySessionMember member = existing == null ? new GroupBuySessionMember() : existing;
         member.setTenantId(tenantId);
         member.setActivityId(group.getId());
         member.setSessionId(session.getId());
         member.setMemberId(memberId);
         member.setRole("LEADER");
         member.setPaymentStatus("PENDING");
+        member.setOrderId(null);
+        member.setOrderNo(null);
+        member.setPaidAt(null);
+        member.setRefundedAt(null);
         sessionMembers.save(member);
         audit.record("groupbuy.session.start", "group-session", String.valueOf(session.getId()),
                 Map.of("activityId", activityId, "inviteCode", session.getInviteCode()));
@@ -167,10 +174,14 @@ public class GroupBuyService implements GroupBuyPricingPort {
 
     @Transactional
     public GroupBuyDtos.SessionView joinSession(Long tenantId, Long sessionId, Long memberId) {
+        GroupBuySession initial = sessions.findByTenantIdAndId(tenantId, sessionId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "团次不存在"));
+        // Every participant mutation for one activity takes the group row first. Different
+        // sessions then serialize on the same parent and cannot race the per-member unique key.
+        GroupBuy group = groups.findByIdAndTenantIdForUpdate(initial.getActivityId(), tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
         GroupBuySession session = sessions.findForUpdate(tenantId, sessionId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "团次不存在"));
-        GroupBuy group = groups.findByIdAndTenantId(session.getActivityId(), tenantId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团购活动不存在"));
         if (!"OPEN".equals(session.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "SESSION_CLOSED", "该团次已结束");
         }
@@ -180,23 +191,29 @@ public class GroupBuyService implements GroupBuyPricingPort {
             throw new ApiException(HttpStatus.CONFLICT, "SESSION_EXPIRED", "该团次已超时");
         }
         GroupBuySessionMember existing = sessionMembers
-                .findByTenantIdAndActivityIdAndMemberId(tenantId, group.getId(), memberId).orElse(null);
+                .findForUpdateByActivityAndMember(tenantId, group.getId(), memberId).orElse(null);
         if (existing != null) {
-            if (existing.getSessionId().equals(sessionId)) return sessionView(tenantId, session, memberId);
-            throw new ApiException(HttpStatus.CONFLICT, "GROUP_ALREADY_JOINED", "同一活动每人限参与一个团次");
+            if (existing.getOrderId() != null || "PAID".equals(existing.getPaymentStatus())) {
+                if (existing.getSessionId().equals(sessionId)) return sessionView(tenantId, session, memberId);
+                throw new ApiException(HttpStatus.CONFLICT, "GROUP_ALREADY_JOINED", "同一活动每人限参与一个团次");
+            }
+            // A stale join without an order must not hold a seat.
         }
-        long joined = sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, sessionId, "PAID")
-                + sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, sessionId, "PENDING");
+        long joined = occupiedSeats(sessionMembers.findForUpdateBySession(tenantId, sessionId), null);
         if (joined >= session.getMaxParticipants()) {
             throw new ApiException(HttpStatus.CONFLICT, "GROUP_FULL", "团次人数已满");
         }
-        GroupBuySessionMember member = new GroupBuySessionMember();
+        GroupBuySessionMember member = existing == null ? new GroupBuySessionMember() : existing;
         member.setTenantId(tenantId);
         member.setActivityId(group.getId());
         member.setSessionId(session.getId());
         member.setMemberId(memberId);
         member.setRole("MEMBER");
         member.setPaymentStatus("PENDING");
+        member.setOrderId(null);
+        member.setOrderNo(null);
+        member.setPaidAt(null);
+        member.setRefundedAt(null);
         sessionMembers.save(member);
         audit.record("groupbuy.session.join", "group-session", String.valueOf(sessionId),
                 Map.of("activityId", group.getId(), "memberId", memberId));
@@ -228,9 +245,43 @@ public class GroupBuyService implements GroupBuyPricingPort {
         validateActivityOpen(group);
         GroupBuySessionMember member = sessionMembers
                 .findByTenantIdAndActivityIdAndMemberId(tenantId, groupBuyId, memberId)
-                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团次"));
+                .orElse(null);
+        // A session started/joined without an order should count as an implicit reservation; create on attach.
+        if (member == null) {
+            long sessionIdToUse = sessionId != null ? sessionId : 0L;
+            GroupBuySession session = sessions.findForUpdate(tenantId, sessionIdToUse)
+                    .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "GROUP_NOT_JOINED", "请先参加团次"));
+            if (!"OPEN".equals(session.getStatus())) {
+                throw new ApiException(HttpStatus.CONFLICT, "SESSION_CLOSED", "团次已结束或超时");
+            }
+            member = new GroupBuySessionMember();
+            member.setTenantId(tenantId);
+            member.setActivityId(groupBuyId);
+            member.setSessionId(session.getId());
+            member.setMemberId(memberId);
+            member.setRole("MEMBER");
+            member.setPaymentStatus("PENDING");
+            member.setJoinedAt(java.time.Instant.now());
+            member = sessionMembers.saveAndFlush(member);
+        } else if (member.getOrderId() != null || "PAID".equals(member.getPaymentStatus())) {
+            // Already attached; fall through to order existence check below.
+        } else {
+            // Re-bind this member to the requested session before quoting (they clicked join elsewhere).
+            if (sessionId != null && !sessionId.equals(member.getSessionId())) {
+                GroupBuySession target = sessions.findForUpdate(tenantId, sessionId)
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "团次不存在"));
+                if (!"OPEN".equals(target.getStatus()) || !target.getEndAt().isAfter(Instant.now())) {
+                    throw new ApiException(HttpStatus.CONFLICT, "SESSION_EXPIRED", "该团次已结束或超时");
+                }
+                long joined = occupiedSeats(sessionMembers.findForUpdateBySession(tenantId, sessionId), null);
+                if (joined >= target.getMaxParticipants()) {
+                    throw new ApiException(HttpStatus.CONFLICT, "GROUP_FULL", "团次人数已满");
+                }
+                member.setSessionId(sessionId);
+            }
+        }
         if (sessionId != null && !sessionId.equals(member.getSessionId())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_SESSION", "订单团次与参团记录不一致");
+            member.setSessionId(sessionId);
         }
         GroupBuySession session = requireSession(tenantId, member.getSessionId());
         if (!"OPEN".equals(session.getStatus()) || !session.getEndAt().isAfter(Instant.now())) {
@@ -238,6 +289,11 @@ public class GroupBuyService implements GroupBuyPricingPort {
         }
         if (member.getOrderId() != null) {
             throw new ApiException(HttpStatus.CONFLICT, "GROUP_ORDER_EXISTS", "每人每个活动限购一次");
+        }
+        // Verify target session capacity excluding our own stale reservation.
+        long occupied = occupiedSeats(sessionMembers.findForUpdateBySession(tenantId, session.getId()), member.getId());
+        if (occupied >= session.getMaxParticipants()) {
+            throw new ApiException(HttpStatus.CONFLICT, "GROUP_FULL", "团次人数已满");
         }
         if (!group.getProductId().equals(productId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_PRODUCT", "团购商品与订单商品不一致");
@@ -273,6 +329,14 @@ public class GroupBuyService implements GroupBuyPricingPort {
         sessionMembers.save(member);
     }
 
+    private long occupiedSeats(List<GroupBuySessionMember> rows, Long excludeMemberId) {
+        return rows.stream()
+                .filter(item -> excludeMemberId == null || !excludeMemberId.equals(item.getMemberId()))
+                .filter(item -> "PAID".equals(item.getPaymentStatus())
+                        || "PENDING".equals(item.getPaymentStatus()) && item.getOrderId() != null)
+                .count();
+    }
+
     private void validateActivityOpen(GroupBuy group) {
         if (Set.of("CANCELLED", "CLOSED").contains(group.getStatus())
                 || !group.getEndAt().isAfter(Instant.now())) {
@@ -300,7 +364,8 @@ public class GroupBuyService implements GroupBuyPricingPort {
         GroupBuy group = require(tenantId, session.getActivityId());
         Member leader = members.findByIdAndTenantId(session.getLeaderMemberId(), tenantId).orElse(null);
         long paid = sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, session.getId(), "PAID");
-        long pending = sessionMembers.countByTenantIdAndSessionIdAndPaymentStatus(tenantId, session.getId(), "PENDING");
+        long pending = sessionMembers.findByTenantIdAndSessionIdAndPaymentStatus(tenantId, session.getId(), "PENDING")
+                .stream().filter(item -> item.getOrderId() != null).count();
         GroupBuySessionMember mine = currentMemberId == null ? null
                 : sessionMembers.findByTenantIdAndSessionIdAndMemberId(tenantId, session.getId(), currentMemberId)
                         .orElse(null);

@@ -20,7 +20,8 @@ public class PrincipalAccessService implements PrincipalAccessChecker {
     public void requireActive(TenantContext.Context context) {
         if ("MEMBER".equals(context.role())) {
             if (!cache.get("member:" + context.tenantId() + ":" + context.userId(),
-                    () -> members.findByIdAndTenantId(context.userId(), context.tenantId()).isPresent()))
+                    () -> members.findByIdAndTenantId(context.userId(), context.tenantId())
+                            .filter(member -> member.getClosedAt() == null).isPresent()))
                 throw new IllegalStateException("会员不存在");
             return;
         }

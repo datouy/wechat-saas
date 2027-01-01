@@ -11,7 +11,7 @@ const members = ref<MemberRow[]>([])
 const loading = ref(true)
 const dialog = ref(false)
 const form = reactive({ memberIds: [] as number[], eventCode: 'systemMessage', title: '', content: '',
-  pagePath: 'pages/notifications/notifications', channels: ['IN_APP'] as string[] })
+  pagePath: 'pages/notifications/notifications', channels: ['IN_APP'] as string[], marketing: false })
 
 const eventOptions = [
   { value: 'systemMessage', label: '系统消息' },
@@ -35,7 +35,7 @@ async function load() {
 
 function openSend() {
   Object.assign(form, { memberIds: [], eventCode: 'systemMessage', title: '', content: '',
-    pagePath: 'pages/notifications/notifications', channels: ['IN_APP'] })
+    pagePath: 'pages/notifications/notifications', channels: ['IN_APP'], marketing: false })
   dialog.value = true
 }
 
@@ -66,7 +66,7 @@ onMounted(load)
         </el-tab-pane>
       </el-tabs>
     </section>
-    <el-dialog v-model="dialog" title="发送统一消息" width="620px"><el-form label-position="top"><el-form-item label="会员"><el-select v-model="form.memberIds" multiple filterable style="width:100%"><el-option v-for="member in members" :key="member.id" :label="member.nickname + ' · ' + (member.phone || '未留手机号')" :value="member.id" /></el-select></el-form-item><div class="form-grid"><el-form-item label="事件类型"><el-select v-model="form.eventCode" filterable allow-create default-first-option style="width:100%"><el-option v-for="item in eventOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></el-form-item><el-form-item label="发送渠道"><el-select v-model="form.channels" multiple style="width:100%"><el-option label="站内消息" value="IN_APP" /><el-option label="微信订阅消息" value="WECHAT" /><el-option label="短信" value="SMS" /></el-select></el-form-item></div><el-form-item label="标题"><el-input v-model="form.title" maxlength="120" /></el-form-item><el-form-item label="内容"><el-input v-model="form.content" type="textarea" :rows="4" maxlength="1000" /></el-form-item><el-form-item label="跳转页面"><el-input v-model="form.pagePath" /></el-form-item></el-form><template #footer><button class="button" type="button" @click="dialog = false">取消</button><button class="button primary" type="button" @click="send">创建并发送</button></template></el-dialog>
+    <el-dialog v-model="dialog" title="发送统一消息" width="620px"><el-form label-position="top"><el-form-item label="会员"><el-select v-model="form.memberIds" multiple filterable style="width:100%"><el-option v-for="member in members" :key="member.id" :label="member.nickname + ' · ' + (member.phone || '未留手机号')" :value="member.id" /></el-select></el-form-item><div class="form-grid"><el-form-item label="事件类型"><el-select v-model="form.eventCode" filterable allow-create default-first-option style="width:100%"><el-option v-for="item in eventOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select></el-form-item><el-form-item label="发送渠道"><el-select v-model="form.channels" multiple style="width:100%"><el-option label="站内消息" value="IN_APP" /><el-option label="微信订阅消息" value="WECHAT" /><el-option label="短信" value="SMS" /></el-select></el-form-item></div><el-form-item label="标题"><el-input v-model="form.title" maxlength="120" /></el-form-item><el-form-item label="内容"><el-input v-model="form.content" type="textarea" :rows="4" maxlength="1000" /></el-form-item><el-form-item label="跳转页面"><el-input v-model="form.pagePath" /></el-form-item><el-form-item label="营销消息"><el-checkbox v-model="form.marketing">这是营销或推广消息，仅向已单独同意营销授权的会员发送</el-checkbox></el-form-item></el-form><template #footer><button class="button" type="button" @click="dialog = false">取消</button><button class="button primary" type="button" @click="send">创建并发送</button></template></el-dialog>
   </div>
 </template>
 

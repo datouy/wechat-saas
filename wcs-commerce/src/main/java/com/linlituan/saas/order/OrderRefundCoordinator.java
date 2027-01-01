@@ -1,7 +1,6 @@
 package com.linlituan.saas.order;
 
 import com.linlituan.saas.common.ApiException;
-import com.linlituan.saas.risk.RiskControlService;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,18 +18,16 @@ public class OrderRefundCoordinator {
     private final OrderRefundRepository refunds;
     private final OrderService completion;
     private final RefundGatewayPort gateway;
-    private final RiskControlService risk;
     private final TransactionTemplate transactions;
     private final TransactionTemplate externalCalls;
 
     public OrderRefundCoordinator(OrderRepository orders, OrderRefundRepository refunds,
                                   @Lazy OrderService completion, RefundGatewayPort gateway,
-                                  RiskControlService risk, PlatformTransactionManager transactionManager) {
+                                  PlatformTransactionManager transactionManager) {
         this.orders = orders;
         this.refunds = refunds;
         this.completion = completion;
         this.gateway = gateway;
-        this.risk = risk;
         this.transactions = new TransactionTemplate(transactionManager);
         this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.externalCalls = new TransactionTemplate(transactionManager);
@@ -38,20 +35,38 @@ public class OrderRefundCoordinator {
     }
 
     public OrderRefund request(Long tenantId, Long orderId, Long amountCent, String reason, String key) {
-        return request(tenantId, orderId, amountCent, reason, key, false);
+        return request(tenantId, orderId, amountCent, reason, key, null);
+    }
+
+    public OrderRefund request(Long tenantId, Long orderId, Long amountCent, String reason, String key,
+                               Boolean restoreStock) {
+        return requestInternal(tenantId, orderId, amountCent, reason, key, false, restoreStock);
     }
 
     public OrderRefund requestLatePayment(Long tenantId, Long orderId, Long amountCent, String reason, String key) {
-        return request(tenantId, orderId, amountCent, reason, key, true);
+        return requestInternal(tenantId, orderId, amountCent, reason, key, true, false);
     }
 
-    private OrderRefund request(Long tenantId, Long orderId, Long amountCent, String reason, String key,
-                                boolean compensation) {
-        Prepared prepared = transactions.execute(status -> prepare(
-                tenantId, orderId, amountCent, reason, key, compensation));
-        if (prepared == null || prepared.existing()) return refunds.findById(prepared.refundId()).orElseThrow();
-        submit(prepared.refundId());
-        return refunds.findById(prepared.refundId()).orElseThrow();
+    /**
+     * Orchestration never holds an outer transaction open: a caller such as after-sale approval may
+     * already have a MySQL REPEATABLE READ snapshot. Suspending it guarantees the refund row committed
+     * by the inner transaction is visible when we read the final result back.
+     */
+    private OrderRefund requestInternal(Long tenantId, Long orderId, Long amountCent, String reason, String key,
+                                        boolean compensation, Boolean restoreStock) {
+        return externalCalls.execute(status -> {
+            Prepared prepared = transactions.execute(s -> prepare(
+                    tenantId, orderId, amountCent, reason, key, compensation, restoreStock));
+            if (prepared != null && !prepared.existing()) {
+                submit(prepared.refundId());
+            }
+            if (prepared == null) {
+                throw new IllegalStateException("退款单创建失败");
+            }
+            Long refundId = prepared.refundId();
+            return transactions.execute(s -> refunds.findById(refundId)
+                    .orElseThrow(() -> new IllegalStateException("退款单不存在")));
+        });
     }
 
     public void submit(Long refundId) {
@@ -65,14 +80,18 @@ public class OrderRefundCoordinator {
             if (result == null) throw new IllegalStateException("refund gateway returned no result");
         } catch (ApiException ex) {
             if (ex.getStatus().is5xxServerError()) {
-                transactions.executeWithoutResult(status -> remainProcessing(refundId, "微信响应未知，等待回调或查单"));
+                String message = ex.getMessage() == null ? "退款渠道暂不可用，系统将持续重试"
+                        : ex.getMessage().substring(0, Math.min(200, ex.getMessage().length()));
+                transactions.executeWithoutResult(status -> remainProcessing(refundId, message));
             } else {
+                String message = ex.getMessage() == null ? "退款被渠道拒绝"
+                        : ex.getMessage().substring(0, Math.min(200, ex.getMessage().length()));
                 transactions.executeWithoutResult(status -> completion.confirmRefund(
-                        submission.order().getTenantId(), submission.refund().getRefundNo(), false));
+                        submission.order().getTenantId(), submission.refund().getRefundNo(), false, message));
             }
             return;
         } catch (Exception ex) {
-            transactions.executeWithoutResult(status -> remainProcessing(refundId, "微信响应未知，等待回调或查单"));
+            transactions.executeWithoutResult(status -> remainProcessing(refundId, "退款响应超时，系统正在自动核实结果"));
             return;
         }
         if (result.successful()) {
@@ -96,8 +115,47 @@ public class OrderRefundCoordinator {
         }
     }
 
+    public OrderRefund retryFailed(Long tenantId, Long orderId, Long refundId) {
+        return externalCalls.execute(status -> {
+            Long id = transactions.execute(s -> resetFailed(tenantId, orderId, refundId));
+            if (id != null) submit(id);
+            return transactions.execute(s -> refunds.findById(refundId)
+                    .orElseThrow(() -> new IllegalStateException("退款单不存在")));
+        });
+    }
+
+    private Long resetFailed(Long tenantId, Long orderId, Long refundId) {
+        Order order = orders.findByIdAndTenantIdForUpdate(orderId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
+        OrderRefund refund = refunds.findByIdForUpdate(refundId)
+                .filter(item -> item.getTenantId().equals(tenantId) && item.getOrderId().equals(orderId))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "退款记录不存在"));
+        if (!"FAILED".equals(refund.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "REFUND_STATE", "仅退款失败的记录可以重试");
+        }
+        long processing = order.getRefundProcessingAmountCent() == null ? 0 : order.getRefundProcessingAmountCent();
+        long refunded = order.getRefundedAmountCent() == null ? 0 : order.getRefundedAmountCent();
+        if (refunded + processing + refund.getAmountCent() > order.getPayAmountCent()) {
+            throw new ApiException(HttpStatus.CONFLICT, "REFUND_AMOUNT", "订单剩余可退金额不足，请重新核对后再退款");
+        }
+        refund.setStatus("REQUESTED");
+        refund.setErrorMessage(null);
+        refund.setSubmittingAt(null);
+        refunds.saveAndFlush(refund);
+        order.setRefundProcessingAmountCent(processing + refund.getAmountCent());
+        orders.save(order);
+        return refund.getId();
+    }
+
+    public OrderRefund findByIdAndTenant(Long refundId, Long tenantId) {
+        return externalCalls.execute(status -> transactions.execute(s ->
+                refunds.findById(refundId)
+                        .filter(item -> item.getTenantId().equals(tenantId))
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "退款记录不存在"))));
+    }
+
     private Prepared prepare(Long tenantId, Long orderId, Long amountCent, String reason, String key,
-                             boolean compensation) {
+                             boolean compensation, Boolean restoreStock) {
         String normalized = normalizeKey(key);
         if (normalized != null) {
             // Do not take a gap lock before the order lock. Concurrent requests for
@@ -113,7 +171,8 @@ public class OrderRefundCoordinator {
             Prepared existing = existing(tenantId, orderId, amountCent, normalized, true);
             if (existing != null) return existing;
         }
-        risk.check(tenantId, order.getMemberId(), "REFUND_REQUEST", "ORDER", String.valueOf(orderId));
+        // Merchant-approved refunds and late-payment compensation are fulfilment obligations;
+        // never block them with the member refund-request anti-fraud throttle.
         boolean lateCompensation = compensation && "CANCELLED".equals(order.getStatus())
                 && order.getLatePaymentAt() != null;
         if (!Set.of("PAID", "DELIVERING", "COMPLETED").contains(order.getStatus()) && !lateCompensation) {
@@ -126,8 +185,8 @@ public class OrderRefundCoordinator {
         if (target <= 0 || target > refundable) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "REFUND_AMOUNT", "退款金额超过可退金额");
         }
-        String refundReason = reason == null || reason.isBlank() ? "用户申请退款"
-                : reason.trim().substring(0, Math.min(200, reason.trim().length()));
+        String refundReason = reason == null || reason.isBlank() ? "订单退款"
+                : reason.trim().substring(0, Math.min(80, reason.trim().length()));
         String refundNo = "RF" + sha256(order.getOrderNo() + "|" + target + "|" + refunded + "|" + processing)
                 .substring(0, 32).toUpperCase();
         OrderRefund refund = new OrderRefund();
@@ -141,6 +200,7 @@ public class OrderRefundCoordinator {
         refund.setStatus("REQUESTED");
         refund.setIdempotencyKey(normalized);
         refund.setCompensation(lateCompensation);
+        refund.setRestoreStock(lateCompensation ? Boolean.FALSE : restoreStock);
         refund = refunds.saveAndFlush(refund);
         order.setRefundProcessingAmountCent(processing + target);
         orders.save(order);
@@ -179,11 +239,12 @@ public class OrderRefundCoordinator {
 
     private void remainProcessing(Long refundId, String message) {
         OrderRefund refund = refunds.findByIdForUpdate(refundId).orElse(null);
-        if (refund == null || !"SUBMITTING".equals(refund.getStatus())) return;
+        if (refund == null || (!"SUBMITTING".equals(refund.getStatus()) && !"PROCESSING".equals(refund.getStatus()))) return;
         refund.setStatus("PROCESSING");
         refund.setErrorMessage(message);
         refunds.save(refund);
     }
+
 
     private String normalizeKey(String key) {
         if (key == null || key.isBlank()) return null;

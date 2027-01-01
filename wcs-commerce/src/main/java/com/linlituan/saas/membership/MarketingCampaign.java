@@ -37,6 +37,8 @@ public class MarketingCampaign implements TenantScoped {
     private String messageTitle;
     @Column(nullable = false, length = 1000)
     private String messageContent;
+    @Column(columnDefinition = "TEXT")
+    private String channelsJson;
     @Column(nullable = false, length = 24)
     private String status = "DRAFT";
     @Column(nullable = false)

@@ -125,13 +125,14 @@ export interface SubscriptionInvoice {
   taxNo: string | null
   email: string | null
   downloadUrl: string | null
+  paymentChannel: string | null
+  paymentReference: string | null
   issuedAt: string
   paidAt: string | null
 }
 
 export interface LoginResult {
   token: string
-  refreshToken: string
   expiresIn: number
   user: UserInfo
   tenant: TenantInfo
@@ -140,7 +141,6 @@ export interface LoginResult {
 
 export interface TokenRefreshResult {
   token: string
-  refreshToken: string
   expiresIn: number
 }
 
@@ -321,6 +321,11 @@ export interface OrderPageRow {
   receiverPhone: string | null
   deliveryAddress: string | null
   pickupCode: string | null
+  pickupAddress?: string | null
+  remark?: string | null
+  pickupVerifiedAtText?: string | null
+  refundStatusSummary?: string | null
+  items?: OrderItemRow[]
 }
 
 export interface OrderItemRow {
@@ -341,6 +346,18 @@ export interface RefundRow {
   reason: string
   status: string
   createdAt: string
+  errorMessage?: string | null
+}
+
+export interface DiscrepancyOrderRow {
+  orderId: number
+  orderNo: string
+  status: string
+  payAmountCent: number
+  ledgerInflowCent: number
+  ledgerOutflowCent: number
+  refundedAmountCent: number
+  reason: string
 }
 
 export interface OrderDetailRow {
@@ -611,11 +628,14 @@ export interface ReviewRow {
 export interface AfterSaleAdminRow {
   id: number
   orderId: number
+  orderNo: string | null
   memberId: number
+  memberName: string | null
   type: string
   reason: string
   desiredAmountCent: number
   status: string
+  evidenceAssetIds?: number[]
   handleNote: string | null
   handledAt: string | null
   slaDeadline: string
@@ -629,6 +649,10 @@ export interface AfterSaleAdminRow {
   exchangeShippedAt: string | null
   exchangedAt: string | null
   createdAt: string
+  refundStatus?: string | null
+  refundAmountCent?: number | null
+  refundError?: string | null
+  orderItemId?: number | null
 }
 
 export interface ServiceMessageRow {
@@ -702,6 +726,7 @@ export interface MarketingCampaignRow {
   messageContent: string
   status: string
   recipientCount: number
+  channelsJson?: string
   sentAt: string | null
   createdAt: string
 }
@@ -745,6 +770,7 @@ export interface AssetRow {
   sizeBytes: number
   provider: string
   url: string
+  visibility?: 'PUBLIC' | 'PRIVATE'
   createdAt: string
 }
 
@@ -974,5 +1000,32 @@ export interface PaymentBillSummaryRow {
   differenceCent: number
   balanced: boolean
   mismatches: PaymentBillMismatchRow[]
+  localRefundCent?: number
+  billRefundCent?: number
+}
+
+export interface WechatCheckItem {
+  key: string
+  label: string
+  passed: boolean
+  message: string
+}
+
+export interface WechatConfigView {
+  appId: string | null
+  hasAppSecret: boolean
+  mchId: string | null
+  hasApiV3Key: boolean
+  serialNo: string | null
+  hasPrivateKey: boolean
+  publicKeyId: string | null
+  hasPublicKey: boolean
+  notifyUrl: string | null
+  subscribeTemplatesJson: string | null
+  mock: boolean
+  paymentEnabled: boolean
+  loginReady: boolean
+  paymentReady: boolean
+  checks: WechatCheckItem[]
 }
 

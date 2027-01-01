@@ -15,7 +15,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "saas_product_metrics_daily")
+@Table(name = "saas_product_metrics_daily", uniqueConstraints = @UniqueConstraint(
+        name = "uk_metric_product_date", columnNames = {"tenant_id", "product_id", "metric_date"}))
 @Getter
 @Setter
 @NoArgsConstructor

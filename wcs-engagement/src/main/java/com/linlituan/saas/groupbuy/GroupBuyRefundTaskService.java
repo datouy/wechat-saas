@@ -50,6 +50,11 @@ public class GroupBuyRefundTaskService {
         try {
             OrderRefund refund = orders.refund(task.getTenantId(), task.getOrderId(), null,
                     "拼团超时未成团自动退款", "group-fail-" + task.getSessionId() + "-" + task.getOrderId());
+            // Only SUCCESS is money in the customer's hands. PROCESSING is tracked by refund reconciliation,
+            // while a FAILED result must remain retryable rather than being falsely reported as DONE.
+            if (refund == null || !"SUCCESS".equals(refund.getStatus())) {
+                throw new IllegalStateException("退款尚未到账，当前状态：" + (refund == null ? "未知" : refund.getStatus()));
+            }
             transaction.executeWithoutResult(status -> {
                 GroupBuyRefundTask current = tasks.findById(id).orElseThrow();
                 current.setStatus("DONE");

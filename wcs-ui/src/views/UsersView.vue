@@ -55,7 +55,7 @@ function openCreate() {
 
 async function createUser() {
   if (!/^[A-Za-z0-9._-]{3,64}$/.test(createForm.username.trim())) { ElMessage.warning('用户名需为 3-64 位字母、数字、点、横线或下划线'); return }
-  if (!createForm.displayName.trim() || createForm.password.length < 8) { ElMessage.warning('请填写显示名称，密码至少 8 位'); return }
+  if (!createForm.displayName.trim() || createForm.password.length < 10) { ElMessage.warning('请填写显示名称，密码至少 10 位并包含字母和数字'); return }
   saving.value = true
   try {
     await api.createAdminUser({ ...createForm, username: createForm.username.trim(), displayName: createForm.displayName.trim(),
@@ -94,7 +94,7 @@ function openPassword(row: TenantUserRow) {
 
 async function resetPassword() {
   if (!editing.value) return
-  if (passwordForm.password.length < 8) { ElMessage.warning('密码至少 8 位'); return }
+  if (passwordForm.password.length < 10) { ElMessage.warning('密码至少 10 位并包含字母和数字'); return }
   if (passwordForm.password !== passwordForm.confirmPassword) { ElMessage.warning('两次输入的密码不一致'); return }
   saving.value = true
   try {
@@ -136,7 +136,7 @@ onMounted(load)
         <el-form-item label="角色"><el-select v-model="createForm.role" style="width: 100%"><el-option v-for="item in roleOptions" :key="item.value" :label="`${item.label} · ${item.hint}`" :value="item.value" /></el-select></el-form-item>
         <el-form-item label="数据范围"><el-select v-model="createForm.storeId" clearable style="width: 100%" placeholder="负责人默认全部门店"><el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" /></el-select></el-form-item>
         <el-form-item label="细粒度权限"><el-select v-model="createForm.permissions" multiple collapse-tags style="width: 100%" placeholder="留空使用角色默认权限"><el-option v-for="(name, code) in permissionCatalog" :key="code" :label="name" :value="code" /></el-select></el-form-item>
-        <el-form-item label="初始密码"><el-input v-model="createForm.password" type="password" show-password placeholder="至少 8 位" /></el-form-item>
+        <el-form-item label="初始密码"><el-input v-model="createForm.password" type="password" show-password placeholder="至少 10 位，包含字母和数字" /></el-form-item>
       </el-form>
       <template #footer><button type="button" class="button" @click="createDialog = false">取消</button><button type="button" class="button primary" :disabled="saving" @click="createUser">创建账号</button></template>
     </el-dialog>
@@ -154,7 +154,7 @@ onMounted(load)
 
     <el-dialog v-model="passwordDialog" :title="`重置密码 · ${editing?.displayName || ''}`" width="460px" :close-on-click-modal="false">
       <el-form label-position="top">
-        <el-form-item label="新密码"><el-input v-model="passwordForm.password" type="password" show-password placeholder="至少 8 位" /></el-form-item>
+        <el-form-item label="新密码"><el-input v-model="passwordForm.password" type="password" show-password placeholder="至少 10 位，包含字母和数字" /></el-form-item>
         <el-form-item label="确认新密码"><el-input v-model="passwordForm.confirmPassword" type="password" show-password /></el-form-item>
       </el-form>
       <template #footer><button type="button" class="button" @click="passwordDialog = false">取消</button><button type="button" class="button primary" :disabled="saving" @click="resetPassword">重置密码</button></template>

@@ -23,7 +23,9 @@ public class InvoiceService {
         if (request == null || request.orderId() == null || request.title() == null || request.title().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "请选择订单并填写发票抬头");
         }
-        Order order = orders.findByIdAndTenantId(request.orderId(), tenantId)
+        // Serialize applications per order so the unique order_id constraint cannot turn two
+        // simultaneous submissions into an internal server error.
+        Order order = orders.findByIdAndTenantIdForUpdate(request.orderId(), tenantId)
                 .filter(item -> item.getMemberId().equals(memberId))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
         if (!java.util.Set.of("PAID", "DELIVERING", "COMPLETED").contains(order.getStatus())) {
@@ -36,7 +38,12 @@ public class InvoiceService {
         invoice.setTenantId(tenantId);
         invoice.setOrderId(order.getId());
         invoice.setMemberId(memberId);
-        invoice.setInvoiceType(request.invoiceType() == null ? "PERSONAL" : request.invoiceType().toUpperCase());
+        String invoiceType = request.invoiceType() == null || request.invoiceType().isBlank()
+                ? "PERSONAL" : request.invoiceType().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("PERSONAL", "COMPANY").contains(invoiceType)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVOICE_TYPE", "发票类型无效");
+        }
+        invoice.setInvoiceType(invoiceType);
         invoice.setTitle(request.title().trim());
         invoice.setTaxNo(trim(request.taxNo(), 64));
         invoice.setEmail(trim(request.email(), 120));
@@ -50,7 +57,28 @@ public class InvoiceService {
     }
 
     public List<InvoiceDtos.View> list(Long tenantId) {
-        return invoices.findByTenantIdOrderByCreatedAtDesc(tenantId).stream().map(InvoiceDtos.View::from).toList();
+        return list(tenantId, 0, 100);
+    }
+
+    public List<InvoiceDtos.View> list(Long tenantId, int page, int size) {
+        return list(tenantId, null, page, size);
+    }
+
+    public List<InvoiceDtos.View> list(Long tenantId, Long storeId, int page, int size) {
+        return invoices.findForScope(tenantId, storeId,
+                        org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(200, Math.max(1, size))))
+                .getContent().stream().map(InvoiceDtos.View::from).toList();
+    }
+
+    public void assertStoreScope(Long tenantId, Long invoiceId, Long storeId) {
+        if (storeId == null) return;
+        OrderInvoice invoice = invoices.findByIdAndTenantId(invoiceId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "发票申请不存在"));
+        Order order = orders.findByIdAndTenantId(invoice.getOrderId(), tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "订单不存在"));
+        if (!storeId.equals(order.getStoreId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "STORE_SCOPE", "无权处理其他门店发票");
+        }
     }
 
     @Transactional
@@ -59,7 +87,7 @@ public class InvoiceService {
                 || request.downloadUrl() == null || request.downloadUrl().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "请填写发票号码和下载地址");
         }
-        OrderInvoice invoice = invoices.findByIdAndTenantId(id, tenantId)
+        OrderInvoice invoice = invoices.findByIdAndTenantIdForUpdate(id, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "发票申请不存在"));
         if (!"REQUESTED".equals(invoice.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "INVOICE_STATE", "当前发票申请不能重复开具");

@@ -35,9 +35,14 @@ public final class AuthDtos {
                                 UserView user, TenantView tenant, boolean mfaEnabled) {
     }
 
+    public record SessionLoginResponse(String token, long expiresIn,
+                                       UserView user, TenantView tenant, boolean mfaEnabled) {
+    }
+
     public record RefreshRequest(@NotBlank(message = "缺少刷新令牌") @Size(max = 512) String refreshToken) { }
     public record LogoutRequest(@Size(max = 512) String refreshToken) { }
     public record RefreshResponse(String token, String refreshToken, long expiresIn) { }
+    public record SessionRefreshResponse(String token, long expiresIn) { }
     public record MfaSetupResponse(String secret, String otpauthUri) { }
     public record MfaCodeRequest(@NotBlank(message = "请输入动态验证码")
                                  @Size(max = 16) String code) { }

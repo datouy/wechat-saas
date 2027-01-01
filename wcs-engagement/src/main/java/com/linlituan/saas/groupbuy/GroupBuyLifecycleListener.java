@@ -22,7 +22,7 @@ public class GroupBuyLifecycleListener implements OrderLifecycleListener {
     @Transactional
     public void onPaid(Order order) {
         if (order.getGroupBuyId() == null) return;
-        GroupBuySessionMember member = members.findByTenantIdAndOrderId(order.getTenantId(), order.getId()).orElse(null);
+        GroupBuySessionMember member = members.findForUpdateByOrderId(order.getTenantId(), order.getId()).orElse(null);
         if (member == null) return;
         member.setPaymentStatus("PAID");
         member.setPaidAt(Instant.now());
@@ -42,10 +42,12 @@ public class GroupBuyLifecycleListener implements OrderLifecycleListener {
     @Transactional
     public void onRefunded(Order order, long refundAmountCent, boolean fullRefund) {
         if (!fullRefund || order.getGroupBuyId() == null) return;
-        GroupBuySessionMember member = members.findByTenantIdAndOrderId(order.getTenantId(), order.getId()).orElse(null);
+        GroupBuySessionMember member = members.findForUpdateByOrderId(order.getTenantId(), order.getId()).orElse(null);
         if (member == null) return;
         member.setPaymentStatus("REFUNDED");
         member.setRefundedAt(Instant.now());
+        member.setOrderId(null);
+        member.setOrderNo(null);
         members.save(member);
     }
 
@@ -53,9 +55,11 @@ public class GroupBuyLifecycleListener implements OrderLifecycleListener {
     @Transactional
     public void onCancelled(Order order) {
         if (order.getGroupBuyId() == null) return;
-        GroupBuySessionMember member = members.findByTenantIdAndOrderId(order.getTenantId(), order.getId()).orElse(null);
+        GroupBuySessionMember member = members.findForUpdateByOrderId(order.getTenantId(), order.getId()).orElse(null);
         if (member == null || "PAID".equals(member.getPaymentStatus())) return;
         member.setPaymentStatus("CANCELLED");
+        member.setOrderId(null);
+        member.setOrderNo(null);
         members.save(member);
     }
 }

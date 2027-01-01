@@ -22,8 +22,8 @@ window.addEventListener('wechat-saas:session-expired', () => {
   void router.replace({ name: 'login' })
 })
 window.addEventListener('wechat-saas:tokens-refreshed', event => {
-  const detail = (event as CustomEvent<{ token: string; refreshToken: string }>).detail
-  if (detail?.token && detail?.refreshToken) auth.syncTokens(detail)
+  const detail = (event as CustomEvent<{ token: string }>).detail
+  if (detail?.token) auth.syncTokens(detail)
 })
 app.mount('#app')
 

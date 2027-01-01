@@ -1,6 +1,7 @@
 package com.linlituan.saas.member;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -13,6 +14,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.annotations.Filter;
 import com.linlituan.saas.tenant.TenantScoped;
+import com.linlituan.saas.security.SensitiveStringConverter;
 
 import java.time.Instant;
 
@@ -36,7 +38,8 @@ public class Member implements TenantScoped {
     @Column(nullable = false, length = 80)
     private String nickname;
 
-    @Column(length = 32)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(length = 128)
     private String phone;
 
     @Column(nullable = false)
@@ -59,5 +62,7 @@ public class Member implements TenantScoped {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    private Instant closedAt;
 }
 

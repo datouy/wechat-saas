@@ -22,11 +22,18 @@ public class WechatRefundGateway implements RefundGatewayPort {
 
     @Override
     public Result refund(Long tenantId, Order order, String refundNo, long amountCent, String reason) {
-        if (!"WECHAT".equals(order.getPaymentMode())) return Result.success();
+        String paymentMode = order.getPaymentMode();
+        if ("MOCK".equals(paymentMode) || "WECHAT_MOCK".equals(paymentMode)) {
+            // Orders created in simulation mode must never send a real refund to WeChat, and must not
+            // fail when the merchant later flips the tenant simulation switch.
+            return Result.success();
+        }
+        if (!"WECHAT".equals(paymentMode)) return Result.success();
         TenantWechatConfigService.RuntimeConfig config = configs.runtime(tenantId);
         if (!environment.getProperty("app.wechat.real-payment-enabled", Boolean.class, false)
-                || !config.paymentEnabled() || config.mock()) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_DISABLED", "该租户未启用真实微信支付");
+                || !config.paymentEnabled() || config.mock() || blank(config.mchId()) || blank(config.privateKey())) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_DISABLED",
+                    "真实微信支付尚未就绪，退款已挂起，完成支付配置并开启后系统会自动重试");
         }
         WechatPaymentApi.RefundResponse response = paymentApi.refund(tenantId, order, refundNo,
                 amountCent, reason);
@@ -34,5 +41,9 @@ public class WechatRefundGateway implements RefundGatewayPort {
         if ("PROCESSING".equals(response.status())) return Result.processing();
         throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_REFUND",
                 "微信退款状态异常: " + response.status());
+    }
+
+    private boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 }

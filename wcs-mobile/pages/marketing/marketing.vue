@@ -2,6 +2,7 @@
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { ref } from 'vue'
 import { api } from '../../api/client'
+import { formatDateTime } from '../../utils/datetime'
 
 const activities = ref([])
 const reductions = ref([])
@@ -15,7 +16,7 @@ function money(cents) {
 }
 
 function time(value) {
-  return value ? String(value).replace('T', ' ').slice(5, 16) : ''
+  return formatDateTime(value, { compact: true })
 }
 
 function typeLabel(type) {

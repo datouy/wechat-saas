@@ -2,6 +2,7 @@
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { computed, ref, watch } from 'vue'
 import { api } from '../../api/client'
+import { formatDate } from '../../utils/datetime'
 
 const product = ref(null)
 const quantity = ref(1)
@@ -164,7 +165,7 @@ onShareAppMessage(() => ({
         <view class="section-row"><text class="reviews-title">商品评价</text><text class="muted">{{ reviews.length }} 条</text></view>
         <view v-if="reviews.length === 0" class="review-empty">暂时还没有评价，完成订单后来说说体验吧。</view>
         <view v-for="review in reviews" :key="review.id" class="review-row">
-          <view class="review-head"><text>{{ starText(review.rating) }}</text><text class="muted">{{ String(review.createdAt || '').slice(0, 10) }}</text></view>
+          <view class="review-head"><text>{{ starText(review.rating) }}</text><text class="muted">{{ formatDate(review.createdAt) }}</text></view>
           <view>{{ review.content }}</view>
           <view v-if="review.merchantReply" class="merchant-reply">商家回复：{{ review.merchantReply }}</view>
         </view>

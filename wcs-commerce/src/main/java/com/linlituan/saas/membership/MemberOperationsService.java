@@ -26,6 +26,7 @@ import java.util.Set;
 
 @Service
 public class MemberOperationsService {
+    private static final Set<String> CAMPAIGN_CHANNELS = Set.of("IN_APP", "WECHAT", "SMS");
     private final MemberRepository members;
     private final MemberLevelRepository levels;
     private final MemberTagRepository tags;
@@ -125,7 +126,9 @@ public class MemberOperationsService {
 
     @Transactional
     public void assignTags(Long tenantId, Long memberId, List<Long> tagIds) {
-        members.findByIdAndTenantId(memberId, tenantId)
+        // Replacing a member's tag set deletes and reinserts unique links. Serialize those
+        // operations per member so concurrent admin saves cannot collide or leave a mixed set.
+        members.findByIdAndTenantIdForUpdate(memberId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
         for (MemberTagLink link : links.findByTenantIdAndMemberId(tenantId, memberId)) links.delete(link);
         if (tagIds != null) for (Long tagId : new LinkedHashSet<>(tagIds)) {
@@ -209,6 +212,7 @@ public class MemberOperationsService {
         campaign.setCouponTemplateId(request.couponTemplateId());
         campaign.setMessageTitle(required(request.messageTitle(), "请输入消息标题"));
         campaign.setMessageContent(required(request.messageContent(), "请输入消息内容"));
+        campaign.setChannelsJson(writeChannels(request.channels()));
         campaign.setStatus("DRAFT");
         return campaigns.save(campaign);
     }
@@ -239,6 +243,7 @@ public class MemberOperationsService {
             return false;
         }
         int delivered = campaign.getRecipientCount();
+        List<String> channels = readChannels(campaign.getChannelsJson());
         for (Member member : audience) {
             if (messages.existsByTenantIdAndCampaignIdAndMemberId(tenantId, id, member.getId())) continue;
             if (!privacy.allows(tenantId, member.getId(), "marketing")) continue;
@@ -252,7 +257,7 @@ public class MemberOperationsService {
             messages.save(message);
             NotificationRequested notification = new NotificationRequested(tenantId, member.getId(), "marketingCampaign",
                     campaign.getMessageTitle(), campaign.getMessageContent(), "pages/membership/membership",
-                    List.of("IN_APP"));
+                    channels);
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void afterCommit() {
                     try { events.publishEvent(notification); }
@@ -332,6 +337,24 @@ public class MemberOperationsService {
         catch (Exception ex) { return "[]"; }
     }
 
+    private String writeChannels(List<String> values) {
+        List<String> cleaned = values == null ? List.of("IN_APP") : values.stream()
+                .map(value -> value == null ? "" : value.trim().toUpperCase())
+                .filter(CAMPAIGN_CHANNELS::contains).distinct().toList();
+        return write(cleaned.isEmpty() ? List.of("IN_APP") : cleaned);
+    }
+
+    private List<String> readChannels(String value) {
+        try {
+            List<String> parsed = objectMapper.readValue(value == null || value.isBlank() ? "[]" : value,
+                    new TypeReference<List<String>>() {}).stream()
+                    .filter(CAMPAIGN_CHANNELS::contains).distinct().toList();
+            return parsed.isEmpty() ? List.of("IN_APP") : parsed;
+        } catch (Exception ex) {
+            return List.of("IN_APP");
+        }
+    }
+
     private List<String> readBenefits(String json) {
         try { return objectMapper.readValue(json == null ? "[]" : json, new TypeReference<>() {}); }
         catch (Exception ex) { return List.of(); }
@@ -345,7 +368,7 @@ public class MemberOperationsService {
                                        Integer stock, Boolean enabled) { }
     public record CampaignRequest(String name, String audienceType, Long levelId, Long tagId,
                                   Integer minOrders, Long couponTemplateId, String messageTitle,
-                                  String messageContent) { }
+                                  String messageContent, List<String> channels) { }
     public record MemberProfile(Long id, String nickname, Long points, Long growth,
                                 Long totalSpentCent, Integer orderCount, MemberLevel level,
                                 MemberLevel nextLevel, List<String> benefits, List<String> tags) { }

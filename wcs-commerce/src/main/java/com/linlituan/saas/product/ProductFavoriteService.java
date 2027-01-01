@@ -6,6 +6,7 @@ import com.linlituan.saas.security.TenantContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,8 +35,10 @@ public class ProductFavoriteService {
                 .filter(java.util.Objects::nonNull).map(productService::summaryView).toList();
     }
 
+    @Transactional
     public void add(Long tenantId, Long memberId, Long productId) {
-        products.findByIdAndTenantId(productId, tenantId)
+        // Serialize double taps on the product's favorite unique key.
+        products.findByIdAndTenantIdForUpdate(productId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在"));
         if (favorites.findByTenantIdAndMemberIdAndProductId(tenantId, memberId, productId).isEmpty()) {
             ProductFavorite favorite = new ProductFavorite();
@@ -46,7 +49,9 @@ public class ProductFavoriteService {
         }
     }
 
+    @Transactional
     public void remove(Long tenantId, Long memberId, Long productId) {
+        products.findByIdAndTenantIdForUpdate(productId, tenantId);
         favorites.findByTenantIdAndMemberIdAndProductId(tenantId, memberId, productId)
                 .ifPresent(favorites::delete);
     }

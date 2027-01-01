@@ -48,7 +48,8 @@ public class FlywayLocationStrategy {
         try {
             Class.forName(driver);
             try (var connection = DriverManager.getConnection(url, username, password)) {
-                if (!hasTable(connection.getMetaData(), "flyway_schema_history")) return History.EMPTY;
+                String catalog = connection.getCatalog();
+                if (!hasTable(connection.getMetaData(), catalog, "flyway_schema_history")) return History.EMPTY;
                 try (var statement = connection.createStatement();
                      ResultSet rows = statement.executeQuery(
                              "select version from flyway_schema_history where success = true")) {
@@ -62,7 +63,7 @@ public class FlywayLocationStrategy {
                 }
                     if (hasLegacyFollowup) return History.LEGACY;
                     if (!hasV1) return History.EMPTY;
-                    return hasTable(connection.getMetaData(), "saas_marketing_activities")
+                    return hasTable(connection.getMetaData(), catalog, "saas_marketing_activities")
                             ? History.CONSOLIDATED : History.LEGACY;
                 }
             }
@@ -71,9 +72,9 @@ public class FlywayLocationStrategy {
         }
     }
 
-    private static boolean hasTable(DatabaseMetaData metadata, String table) throws Exception {
+    private static boolean hasTable(DatabaseMetaData metadata, String catalog, String table) throws Exception {
         for (String name : new String[]{table, table.toUpperCase()}) {
-            try (ResultSet rows = metadata.getTables(null, null, name, new String[]{"TABLE"})) {
+            try (ResultSet rows = metadata.getTables(catalog, null, name, new String[]{"TABLE"})) {
                 if (rows.next()) return true;
             }
         }

@@ -26,5 +26,16 @@ public final class MemberOrderDtos {
                                 String deliveryType, Long pickupPointId, Long addressId,
                                 Long groupBuySessionId) {
     }
+
+    public record QuoteItem(Long productId, String productName, String imageUrl, Long skuId, String skuName,
+                            Long originalUnitPriceCent, Long unitPriceCent, int quantity, Long subtotalCent) {
+    }
+
+    public record QuoteView(List<QuoteItem> items, Long goodsAmountCent, Long priceDiscountCent,
+                            Long couponAmountCent, Long fullReductionDiscountCent, Long memberDiscountCent,
+                            Long discountAmountCent, Long shippingFeeCent, Long payAmountCent,
+                            String deliveryType, String pickupPointName, String pickupAddress,
+                            String deliveryAddress) {
+    }
 }
 

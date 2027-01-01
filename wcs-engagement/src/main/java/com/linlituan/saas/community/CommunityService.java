@@ -109,7 +109,7 @@ public class CommunityService {
     @Transactional
     public CommunityDtos.LeaderView createLeader(Long tenantId, CommunityDtos.LeaderRequest request) {
         validateLeaderRequest(tenantId, request);
-        if (leaders.findByTenantIdAndPickupPointIdAndStatus(tenantId, request.pickupPointId(), "ACTIVE").isPresent()) {
+        if (leaders.existsByTenantIdAndPickupPointIdAndStatus(tenantId, request.pickupPointId(), "ACTIVE")) {
             throw new ApiException(HttpStatus.CONFLICT, "LEADER_EXISTS", "该自提点已有有效团长");
         }
         Leader leader = new Leader();
@@ -123,9 +123,15 @@ public class CommunityService {
 
     @Transactional
     public CommunityDtos.LeaderView updateLeader(Long tenantId, Long id, CommunityDtos.LeaderRequest request) {
+        validateLeaderRequest(tenantId, request);
         Leader leader = leaders.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "团长不存在"));
-        validateLeaderRequest(tenantId, request);
+        String nextStatus = request.status() == null || request.status().isBlank()
+                ? "ACTIVE" : request.status().trim().toUpperCase(java.util.Locale.ROOT);
+        if ("ACTIVE".equals(nextStatus) && leaders.existsByTenantIdAndPickupPointIdAndStatusAndIdNot(
+                tenantId, request.pickupPointId(), "ACTIVE", id)) {
+            throw new ApiException(HttpStatus.CONFLICT, "LEADER_EXISTS", "该自提点已有其他有效团长");
+        }
         apply(leader, request);
         leaders.save(leader);
         audit.record("leader.update", "leader", String.valueOf(id), Map.of("status", leader.getStatus()));
@@ -136,10 +142,12 @@ public class CommunityService {
         if (request == null || request.memberId() == null || request.pickupPointId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "会员和自提点不能为空");
         }
-        members.findByIdAndTenantId(request.memberId(), tenantId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
+        // Take the current locking read before any ordinary SELECT. This is the snapshot boundary
+        // that makes the following duplicate-leader check see a just-committed concurrent insert.
         PickupPoint point = pickupPoints.findByIdAndTenantIdForUpdate(request.pickupPointId(), tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PICKUP_POINT_NOT_FOUND", "自提点不存在"));
+        members.findByIdAndTenantId(request.memberId(), tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
         requireCommunity(tenantId, point.getCommunityId());
     }
 

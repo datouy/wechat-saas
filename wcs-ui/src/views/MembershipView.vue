@@ -54,8 +54,19 @@ const campaignForm = reactive({
   minOrders: 2,
   couponTemplateId: null as number | null,
   messageTitle: '',
-  messageContent: ''
+  messageContent: '',
+  channels: ['IN_APP']
 })
+
+function channelLabel(value: string) {
+  return ({ IN_APP: '站内信', WECHAT: '微信订阅消息', SMS: '短信' } as Record<string, string>)[value] || value
+}
+function campaignChannels(row: MarketingCampaignRow) {
+  try {
+    const values = JSON.parse(row.channelsJson || '["IN_APP"]') as string[]
+    return values.map(channelLabel).join('、')
+  } catch { return '站内信' }
+}
 
 function money(cents: number) {
   return '¥' + (Number(cents || 0) / 100).toFixed(2)
@@ -185,7 +196,7 @@ async function savePointsProduct() {
 function openCampaign() {
   Object.assign(campaignForm, {
     name: '', audienceType: 'ALL', levelId: levels.value[0]?.id || null, tagId: tags.value[0]?.id || null,
-    minOrders: 2, couponTemplateId: null, messageTitle: '', messageContent: ''
+    minOrders: 2, couponTemplateId: null, messageTitle: '', messageContent: '', channels: ['IN_APP']
   })
   campaignDialog.value = true
 }
@@ -193,6 +204,10 @@ function openCampaign() {
 async function saveCampaign() {
   if (!campaignForm.name.trim() || !campaignForm.messageTitle.trim() || !campaignForm.messageContent.trim()) {
     ElMessage.warning('请完整填写活动名称和触达消息')
+    return
+  }
+  if (!campaignForm.channels.length) {
+    ElMessage.warning('请至少选择一种触达渠道')
     return
   }
   try {
@@ -253,11 +268,12 @@ onMounted(loadAll)
         </el-tab-pane>
 
         <el-tab-pane label="精准营销" name="campaigns">
-          <div class="tab-head"><div><strong>分群触达</strong><p>支持全部会员、指定等级、标签人群和复购会员，发送消息并可附带优惠券。</p></div><button class="button primary" type="button" @click="openCampaign">新建活动</button></div>
+          <div class="tab-head"><div><strong>分群触达</strong><p>支持全部会员、指定等级、标签人群和复购会员；仅向已单独同意营销消息的会员发送，支持站内信、微信订阅消息和短信。</p></div><button class="button primary" type="button" @click="openCampaign">新建活动</button></div>
           <el-table :data="campaigns" class="glass-table" empty-text="暂无精准营销活动">
             <el-table-column prop="name" label="活动" min-width="160" />
             <el-table-column label="人群" width="130"><template #default="{ row }">{{ audienceLabel(row.audienceType) }}</template></el-table-column>
             <el-table-column prop="messageTitle" label="消息标题" min-width="170" />
+            <el-table-column label="渠道" width="170"><template #default="{ row }">{{ campaignChannels(row) }}</template></el-table-column>
             <el-table-column label="状态" width="100"><template #default="{ row }">{{ label('campaignStatus', row.status) }}</template></el-table-column>
             <el-table-column prop="recipientCount" label="触达人数" width="100" />
             <el-table-column label="操作" width="100"><template #default="{ row }"><button v-if="row.status !== 'SENT'" class="text-link" type="button" @click="sendCampaign(row)">立即发送</button><span v-else class="muted-copy">已完成</span></template></el-table-column>
@@ -290,6 +306,8 @@ onMounted(loadAll)
         <div class="form-grid"><el-form-item label="活动名称"><el-input v-model="campaignForm.name" /></el-form-item><el-form-item label="目标人群"><el-select v-model="campaignForm.audienceType"><el-option label="全部会员" value="ALL" /><el-option label="会员等级" value="LEVEL" /><el-option label="会员标签" value="TAG" /><el-option label="复购会员" value="REPURCHASE" /></el-select></el-form-item></div>
         <div class="form-grid"><el-form-item v-if="campaignForm.audienceType === 'LEVEL'" label="目标等级"><el-select v-model="campaignForm.levelId"><el-option v-for="level in levels" :key="level.id" :label="level.name" :value="level.id" /></el-select></el-form-item><el-form-item v-if="campaignForm.audienceType === 'TAG'" label="目标标签"><el-select v-model="campaignForm.tagId"><el-option v-for="tag in tags" :key="tag.id" :label="tag.name" :value="tag.id" /></el-select></el-form-item><el-form-item v-if="campaignForm.audienceType === 'REPURCHASE'" label="最少订单数"><el-input-number v-model="campaignForm.minOrders" :min="2" /></el-form-item><el-form-item label="附带优惠券"><el-select v-model="campaignForm.couponTemplateId" clearable placeholder="可不发放"><el-option v-for="coupon in couponTemplates" :key="coupon.id" :label="coupon.name" :value="coupon.id" /></el-select></el-form-item></div>
         <el-form-item label="消息标题"><el-input v-model="campaignForm.messageTitle" maxlength="120" /></el-form-item><el-form-item label="消息内容"><el-input v-model="campaignForm.messageContent" type="textarea" :rows="4" maxlength="1000" /></el-form-item>
+        <el-form-item label="触达渠道"><el-checkbox-group v-model="campaignForm.channels"><el-checkbox label="IN_APP">站内信</el-checkbox><el-checkbox label="WECHAT">微信订阅消息</el-checkbox><el-checkbox label="SMS">短信</el-checkbox></el-checkbox-group></el-form-item>
+        <div class="soft-note">系统会跳过未同意营销消息的会员；微信模板或短信网关未配置时，对应渠道会在消息中心显示投递失败。</div>
       </el-form>
       <template #footer><button class="button" type="button" @click="campaignDialog = false">取消</button><button class="button primary" type="button" @click="saveCampaign">保存草稿</button></template>
     </el-dialog>

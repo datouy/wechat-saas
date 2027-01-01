@@ -1,7 +1,9 @@
 package com.linlituan.saas.community;
 
 import com.linlituan.saas.common.ApiResponse;
+import com.linlituan.saas.common.RequirePermission;
 import com.linlituan.saas.security.TenantContext;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,27 +31,31 @@ public class LeaderFinanceController {
 
     @PostMapping("/api/member/leader-withdrawals")
     @PreAuthorize("hasRole('MEMBER')")
-    public ApiResponse<LeaderWithdrawal> request(@RequestBody LeaderFinanceService.WithdrawalRequest request) {
+    public ApiResponse<LeaderWithdrawal> request(@Valid @RequestBody LeaderFinanceService.WithdrawalRequest request) {
         TenantContext.Context context = TenantContext.require();
         return ApiResponse.ok(service.requestWithdrawal(context.tenantId(), context.userId(), request));
     }
 
     @GetMapping("/api/admin/leader-withdrawals")
     @PreAuthorize("hasRole('OWNER')")
-    public ApiResponse<List<LeaderWithdrawal>> list() {
-        return ApiResponse.ok(service.list(TenantContext.require().tenantId()));
+    @RequirePermission("finance.manage")
+    public ApiResponse<List<LeaderWithdrawal>> list(@RequestParam(defaultValue = "0") int page,
+                                                     @RequestParam(defaultValue = "100") int size) {
+        return ApiResponse.ok(service.list(TenantContext.require().tenantId(), page, size));
     }
 
     @PostMapping("/api/admin/leader-withdrawals/{id}/review")
     @PreAuthorize("hasRole('OWNER')")
+    @RequirePermission("finance.manage")
     public ApiResponse<LeaderWithdrawal> review(@PathVariable Long id,
-                                                @RequestBody LeaderFinanceService.ReviewRequest request) {
+                                                @Valid @RequestBody LeaderFinanceService.ReviewRequest request) {
         return ApiResponse.ok(service.review(TenantContext.require().tenantId(), id,
                 request.approved(), request.note()));
     }
 
     @PostMapping("/api/admin/leader-withdrawals/{id}/paid")
     @PreAuthorize("hasRole('OWNER')")
+    @RequirePermission("finance.manage")
     public ApiResponse<LeaderWithdrawal> paid(@PathVariable Long id) {
         return ApiResponse.ok(service.markPaid(TenantContext.require().tenantId(), id));
     }

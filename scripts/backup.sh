@@ -13,6 +13,8 @@ BACKUP_ROOT="${BACKUP_ROOT:-$ROOT_DIR/backups}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
 BACKUP_STOP_APP="${BACKUP_STOP_APP:-true}"
 BACKUP_SKIP_OBJECTS="${BACKUP_SKIP_OBJECTS:-false}"
+BACKUP_ENCRYPTION_KEY_FILE="${BACKUP_ENCRYPTION_KEY_FILE:-}"
+BACKUP_OFFSITE_DIR="${BACKUP_OFFSITE_DIR:-}"
 APP_SERVICE="${APP_SERVICE-wcs-admin}"
 MC_VERSION="RELEASE.2025-08-13T08-35-41Z"
 MC_SHA256="01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891"
@@ -118,8 +120,32 @@ fi
 restart_app
 app_was_running=false
 
-database_sha256="$(sha256sum "$destination/database.sql.gz" | awk '{print $1}')"
-database_size="$(stat -c %s "$destination/database.sql.gz")"
+backup_encrypted=false
+encrypt_file() {
+  local source="$1"
+  openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
+    -pass file:"$BACKUP_ENCRYPTION_KEY_FILE" -in "$source" -out "$source.enc"
+  rm -f -- "$source"
+}
+
+if [[ -n "$BACKUP_ENCRYPTION_KEY_FILE" ]]; then
+  [[ -f "$BACKUP_ENCRYPTION_KEY_FILE" ]] || {
+    echo "Backup encryption key file not found: $BACKUP_ENCRYPTION_KEY_FILE" >&2
+    exit 1
+  }
+  command -v openssl >/dev/null || { echo "openssl is required for encrypted backups" >&2; exit 1; }
+  backup_encrypted=true
+  encrypt_file "$destination/database.sql.gz"
+  if [[ -d "$destination/objects" ]]; then
+    while IFS= read -r -d '' file; do encrypt_file "$file"; done \
+      < <(find "$destination/objects" -type f ! -name '*.enc' -print0)
+  fi
+fi
+
+database_file="database.sql.gz"
+if [[ "$backup_encrypted" == true ]]; then database_file="database.sql.gz.enc"; fi
+database_sha256="$(sha256sum "$destination/$database_file" | awk '{print $1}')"
+database_size="$(stat -c %s "$destination/$database_file")"
 object_file_count=0
 if [[ -d "$destination/objects" ]]; then
   object_file_count="$(find "$destination/objects" -type f | wc -l | tr -d ' ')"
@@ -132,9 +158,11 @@ cat > "$destination/manifest.json" <<EOF
   "backupId": "$timestamp",
   "createdAtUtc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "database": "$MYSQL_DATABASE",
-  "databaseFile": "database.sql.gz",
+  "databaseFile": "$database_file",
   "databaseSha256": "$database_sha256",
   "databaseSizeBytes": $database_size,
+  "encrypted": $backup_encrypted,
+  "encryption": $([[ "$backup_encrypted" == true ]] && echo '"AES-256-CBC-PBKDF2"' || echo null),
   "objectsIncluded": $([[ "$BACKUP_SKIP_OBJECTS" == true ]] && echo false || echo true),
   "objectFileCount": $object_file_count,
   "minioBucket": "${MINIO_BUCKET:-}",
@@ -145,12 +173,29 @@ EOF
 
 (
   cd "$destination"
-  sha256sum database.sql.gz manifest.json > checksums.sha256
+  sha256sum "$database_file" manifest.json > checksums.sha256
   if [[ -d objects ]]; then
     find objects -type f -print0 | sort -z | xargs -0 -r sha256sum >> checksums.sha256
   fi
 )
 chmod -R go-rwx "$destination"
+
+if [[ -n "$BACKUP_OFFSITE_DIR" ]]; then
+  mkdir -p "$BACKUP_OFFSITE_DIR"
+  offsite="$(cd "$BACKUP_OFFSITE_DIR" && pwd)"
+  case "$offsite/" in
+    "$destination/"*|"$BACKUP_ROOT/"*) echo "BACKUP_OFFSITE_DIR must be outside BACKUP_ROOT" >&2; exit 1 ;;
+  esac
+  offsite_destination="$offsite/$timestamp"
+  mkdir -p "$offsite_destination"
+  if command -v rsync >/dev/null; then
+    rsync -a "$destination/" "$offsite_destination/"
+  else
+    cp -a "$destination/." "$offsite_destination/"
+  fi
+  chmod -R go-rwx "$offsite_destination"
+  echo "Offsite backup copy completed: $offsite_destination"
+fi
 
 if [[ "$BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]] && (( BACKUP_RETENTION_DAYS > 0 )); then
   while IFS= read -r -d '' expired; do

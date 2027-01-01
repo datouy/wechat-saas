@@ -175,7 +175,7 @@ public class PromotionService {
     @Transactional
     public void release(Long tenantId, String type, Long activityId, Long memberId, Long orderId, int quantity) {
         if (activityId == null || !("SECKILL".equals(type) || "PRESALE".equals(type))) return;
-        activities.findByIdAndTenantId(activityId, tenantId).ifPresent(activity -> {
+        activities.findByIdAndTenantIdForUpdate(activityId, tenantId).ifPresent(activity -> {
             activity.setUsedStock(Math.max(0, activity.getUsedStock() - quantity));
             activities.save(activity);
             if ("SECKILL".equals(type) && orderId != null) {

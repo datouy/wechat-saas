@@ -2,6 +2,7 @@
 import { onShow } from '@dcloudio/uni-app'
 import { nextTick, ref } from 'vue'
 import { api } from '../../api/client'
+import { formatDateTime } from '../../utils/datetime'
 
 const forms = ref([])
 const answers = ref({})
@@ -11,7 +12,7 @@ const submitting = ref(false)
 const error = ref('')
 
 function time(value) {
-  return value ? String(value).replace('T', ' ').slice(0, 16) : ''
+  return formatDateTime(value)
 }
 
 async function load() {

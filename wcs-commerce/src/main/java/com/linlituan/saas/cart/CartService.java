@@ -56,7 +56,8 @@ public class CartService {
         int quantity = validatedQuantity(request.quantity());
         members.findByIdAndTenantIdForUpdate(memberId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会员不存在"));
-        Product product = products.findByIdAndTenantIdAndOnSaleTrue(request.productId(), tenantId)
+        Product product = products.findByIdAndTenantIdForUpdate(request.productId(), tenantId)
+                .filter(item -> Boolean.TRUE.equals(item.getOnSale()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在或已下架"));
         ProductSku sku = resolveSku(tenantId, product, request.skuId());
         CartItem item = cart.findByTenantIdAndMemberIdAndSkuId(tenantId, memberId, sku.getId())

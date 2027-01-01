@@ -14,32 +14,56 @@ import java.util.List;
 @com.linlituan.saas.common.RequirePermission("order.manage")
 public class AfterSaleAdminController {
     private final AfterSaleService service;
+    private final com.linlituan.saas.security.PermissionService permissions;
 
-    public AfterSaleAdminController(AfterSaleService service) {
+    public AfterSaleAdminController(AfterSaleService service,
+                                    com.linlituan.saas.security.PermissionService permissions) {
         this.service = service;
+        this.permissions = permissions;
     }
 
     @GetMapping
-    public ApiResponse<List<AfterSaleDtos.View>> list() {
-        return ApiResponse.ok(service.list(TenantContext.require().tenantId()));
+    public ApiResponse<List<AfterSaleDtos.View>> list(@RequestParam(defaultValue = "0") int page,
+                                                       @RequestParam(defaultValue = "100") int size) {
+        TenantContext.Context context = TenantContext.require();
+        Long storeId = permissions.currentStoreId(context.tenantId(), context.userId(), context.role());
+        return ApiResponse.ok(service.list(context.tenantId(), storeId, page, size));
     }
 
     @PostMapping("/{id}/handle")
     public ApiResponse<AfterSaleDtos.View> handle(@PathVariable Long id,
                                                   @RequestBody AfterSaleDtos.HandleRequest request) {
-        return ApiResponse.ok(service.handle(TenantContext.require().tenantId(), id, request));
+        TenantContext.Context context = TenantContext.require();
+        assertScope(context, id);
+        return ApiResponse.ok(service.handle(context.tenantId(), id, request));
     }
 
     @PostMapping("/{id}/receive-return")
     public ApiResponse<AfterSaleDtos.View> receiveReturn(@PathVariable Long id,
                                                          @RequestBody(required = false) AfterSaleDtos.ReceiveReturnRequest request) {
-        return ApiResponse.ok(service.receiveReturn(TenantContext.require().tenantId(), id,
-                request == null ? null : request.note()));
+        TenantContext.Context context = TenantContext.require();
+        assertScope(context, id);
+        return ApiResponse.ok(service.receiveReturn(context.tenantId(), id,
+                request == null ? null : request.note(), request == null ? null : request.restoreStock()));
+    }
+
+    @PostMapping("/{id}/retry-refund")
+    public ApiResponse<AfterSaleDtos.View> retryRefund(@PathVariable Long id) {
+        TenantContext.Context context = TenantContext.require();
+        assertScope(context, id);
+        return ApiResponse.ok(service.retryRefund(context.tenantId(), id));
     }
 
     @PostMapping("/{id}/exchange-ship")
     public ApiResponse<AfterSaleDtos.View> shipExchange(@PathVariable Long id,
                                                         @Valid @RequestBody AfterSaleDtos.ShipExchangeRequest request) {
-        return ApiResponse.ok(service.shipExchange(TenantContext.require().tenantId(), id, request));
+        TenantContext.Context context = TenantContext.require();
+        assertScope(context, id);
+        return ApiResponse.ok(service.shipExchange(context.tenantId(), id, request));
+    }
+
+    private void assertScope(TenantContext.Context context, Long id) {
+        service.assertStoreScope(context.tenantId(), id,
+                permissions.currentStoreId(context.tenantId(), context.userId(), context.role()));
     }
 }

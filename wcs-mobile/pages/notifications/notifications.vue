@@ -2,6 +2,7 @@
 import { onShow } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { api } from '../../api/client'
+import { formatDateTime } from '../../utils/datetime'
 import { label } from '../../utils/labels'
 
 const rows = ref([])
@@ -10,7 +11,7 @@ const error = ref('')
 const readingAll = ref(false)
 const hasUnread = computed(() => rows.value.some(item => item.status === 'UNREAD'))
 
-function time(value) { return value ? String(value).replace('T', ' ').slice(0, 16) : '' }
+function time(value) { return formatDateTime(value) }
 
 async function load() {
   loading.value = true

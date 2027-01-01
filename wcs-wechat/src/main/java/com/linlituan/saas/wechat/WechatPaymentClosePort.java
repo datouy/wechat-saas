@@ -23,7 +23,11 @@ public class WechatPaymentClosePort implements PaymentClosePort {
         if (!"WECHAT".equals(order.getPaymentMode())) return;
         TenantWechatConfigService.RuntimeConfig config = configs.runtime(tenantId);
         if (!environment.getProperty("app.wechat.real-payment-enabled", Boolean.class, false)
-                || !config.paymentEnabled() || config.mock()) return;
-        payments.close(tenantId, order.getOrderNo());
+                || config.mchId() == null || config.mchId().isBlank()) return;
+        try {
+            payments.close(tenantId, order.getOrderNo());
+        } catch (Exception ignored) {
+            // The reconciliation worker retries closure; local cancellation stays non-fatal.
+        }
     }
 }

@@ -64,5 +64,11 @@ public class OrderRefund implements TenantScoped {
 
     @Column(nullable = false)
     private boolean compensation = false;
+
+    /** Null means derive from delivery and fulfilment state. */
+    private Boolean restoreStock;
+
+    @Column(name = "completed_at")
+    private java.time.Instant completedAt;
 }
 

@@ -6,6 +6,7 @@ import com.linlituan.saas.community.Community;
 import com.linlituan.saas.community.CommunityRepository;
 import com.linlituan.saas.community.PickupPoint;
 import com.linlituan.saas.community.PickupPointRepository;
+import com.linlituan.saas.finance.PaymentLedgerListener;
 import com.linlituan.saas.member.Member;
 import com.linlituan.saas.member.MemberRepository;
 import com.linlituan.saas.order.Order;
@@ -45,12 +46,13 @@ public class DataBootstrap implements ApplicationRunner {
     private final CommunityRepository communities;
     private final PickupPointRepository pickupPoints;
     private final StoreRepository stores;
+    private final PaymentLedgerListener paymentLedger;
 
     public DataBootstrap(Environment environment, TenantRepository tenants, UserAccountRepository users,
                          MemberRepository members, ProductCategoryRepository categories, ProductRepository products,
                          OrderRepository orders, OrderItemRepository orderItems, PasswordEncoder passwordEncoder,
                          CommunityRepository communities, PickupPointRepository pickupPoints,
-                         StoreRepository stores) {
+                         StoreRepository stores, PaymentLedgerListener paymentLedger) {
         this.environment = environment;
         this.tenants = tenants;
         this.users = users;
@@ -63,14 +65,19 @@ public class DataBootstrap implements ApplicationRunner {
         this.communities = communities;
         this.pickupPoints = pickupPoints;
         this.stores = stores;
+        this.paymentLedger = paymentLedger;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (!environment.getProperty("app.seed.enabled", Boolean.class, true)) return;
+        if (!environment.getProperty("app.seed.enabled", Boolean.class, true)) {
+            tenants.findByCode("t-default").ifPresent(this::ensureDemoPaymentLedger);
+            return;
+        }
         if (tenants.findByCode("t-default").isPresent()) {
             ensurePlatformTenant();
+            ensureDemoPaymentLedger(tenants.findByCode("t-default").orElseThrow());
             return;
         }
         Tenant tenant = new Tenant();
@@ -149,6 +156,7 @@ public class DataBootstrap implements ApplicationRunner {
         order.setPayAmountCent(4260L);
         order.setPaidAt(Instant.now());
         orders.save(order);
+        paymentLedger.onPaid(order);
 
         OrderItem item = new OrderItem();
         item.setOrderId(order.getId());
@@ -179,6 +187,13 @@ public class DataBootstrap implements ApplicationRunner {
         orderItems.save(pendingItem);
 
         ensurePlatformTenant();
+    }
+
+    private void ensureDemoPaymentLedger(Tenant tenant) {
+        orders.findByTenantIdAndOrderNo(tenant.getId(), "NT202611270001")
+                .filter(order -> order.getPaidAt() != null && order.getPayAmountCent() != null
+                        && order.getPayAmountCent() > 0)
+                .ifPresent(paymentLedger::onPaid);
     }
 
     private Product product(Long tenantId, Long categoryId, String name, String description,

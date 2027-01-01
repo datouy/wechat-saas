@@ -53,7 +53,8 @@ public class FormService {
 
     @Transactional
     public FormEntity update(Long tenantId, Long id, FormDtos.UpdateRequest request) {
-        FormEntity form = get(tenantId, id);
+        FormEntity form = forms.findByIdAndTenantIdForUpdate(id, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "表单不存在"));
         if (request.title() != null) form.setTitle(request.title().trim());
         if (request.description() != null) form.setDescription(request.description());
         if (request.status() != null) form.setStatus("closed".equalsIgnoreCase(request.status()) ? "CLOSED" : "OPEN");
@@ -65,7 +66,10 @@ public class FormService {
 
     @Transactional
     public FormSubmission submit(Long tenantId, Long formId, Long memberId, FormDtos.SubmitRequest request) {
-        FormEntity form = get(tenantId, formId);
+        // Lock the form before checking status and duplicate submission. This serializes a close
+        // against submissions and makes the unique (form, member) check reliable under retries.
+        FormEntity form = forms.findByIdAndTenantIdForUpdate(formId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "表单不存在"));
         if (!"OPEN".equals(form.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "FORM_CLOSED", "表单已关闭");
         }

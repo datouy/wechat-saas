@@ -26,14 +26,41 @@ public class CustomerService {
 
     @Transactional
     public ConversationView mine(Long tenantId, Long memberId) {
+        // Serialize the first page load for one member. Both concurrent requests otherwise miss
+        // this row and one of them fails on the unique (tenant_id, member_id) constraint.
+        members.findByIdAndTenantIdForUpdate(memberId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
         ServiceConversation conversation = conversations.findByTenantIdAndMemberId(tenantId, memberId)
                 .orElseGet(() -> createConversation(tenantId, memberId));
         return conversationView(conversation, memberId);
     }
 
     public List<ConversationView> list(Long tenantId) {
-        return conversations.findByTenantIdOrderByLastMessageAtDesc(tenantId).stream()
+        return list(tenantId, 0, 50);
+    }
+
+    public List<ConversationView> list(Long tenantId, int page, int size) {
+        return conversations.findByTenantIdOrderByLastMessageAtDesc(tenantId,
+                        org.springframework.data.domain.PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size))))
+                .getContent().stream()
                 .map(item -> conversationView(item, null)).toList();
+    }
+
+    @Transactional
+    public ConversationView claim(Long tenantId, Long conversationId, Long userId) {
+        ServiceConversation conversation = conversations.findByIdAndTenantId(conversationId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会话不存在"));
+        conversation.setAssignedUserId(userId);
+        conversation.setStatus("OPEN");
+        return conversationView(conversations.save(conversation), null);
+    }
+
+    @Transactional
+    public ConversationView close(Long tenantId, Long conversationId) {
+        ServiceConversation conversation = conversations.findByIdAndTenantId(conversationId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会话不存在"));
+        conversation.setStatus("CLOSED");
+        return conversationView(conversations.save(conversation), null);
     }
 
     @Transactional

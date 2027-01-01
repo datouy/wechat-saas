@@ -1,6 +1,7 @@
 package com.linlituan.saas.aftersale;
 
 import com.linlituan.saas.tenant.TenantScoped;
+import com.linlituan.saas.security.SensitiveStringConverter;
 import org.hibernate.annotations.Filter;
 
 
@@ -29,14 +30,19 @@ public class AfterSale implements TenantScoped {
     private Long orderId;
     @Column(nullable = false)
     private Long memberId;
+    private Long orderItemId;
     @Column(name = "request_type", nullable = false, length = 24)
     private String type;
-    @Column(nullable = false, length = 300)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(nullable = false, length = 1200)
     private String reason;
+    @Column(columnDefinition = "TEXT")
+    private String evidenceJson;
     private Long desiredAmountCent;
     @Column(nullable = false, length = 24)
     private String status = "PENDING";
-    @Column(length = 500)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(length = 2000)
     private String handleNote;
     private Long handledBy;
     private Instant handledAt;
@@ -56,6 +62,15 @@ public class AfterSale implements TenantScoped {
     private Instant exchangedAt;
     @Column(nullable = false)
     private Boolean slaBreached = false;
+    @Column(length = 48)
+    private String refundNo;
+    @Column(length = 24)
+    private String refundStatus;
+    @Column(nullable = false)
+    private Long refundAmountCent = 0L;
+    @jakarta.persistence.Transient
+    private String refundError;
+    private Boolean restoreStock;
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

@@ -58,6 +58,8 @@ management:
         enabled: true
 
 app:
+  cookie:
+    secure: false
   scheduling:
     enabled: ${APP_SCHEDULING_ENABLED:true}
   bootstrap:
@@ -86,7 +88,7 @@ app:
       sign-name: 邻里团
   privacy:
     policy-version: "2026-11"
-    required-scopes: profile,order,delivery,marketing
+    required-scopes: profile,order,delivery
   refund:
     poll-ms: 60000
     initial-delay-ms: 60000

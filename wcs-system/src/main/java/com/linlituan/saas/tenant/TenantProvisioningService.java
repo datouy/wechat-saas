@@ -21,12 +21,14 @@ public class TenantProvisioningService {
     private final ServicePlanService plans;
     private final TenantSubscriptionService subscriptions;
     private final TenantSubscriptionRepository subscriptionRows;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     public TenantProvisioningService(TenantRepository tenants, UserAccountRepository users,
                                      PasswordEncoder passwordEncoder, StoreRepository stores,
                                      com.linlituan.saas.security.AccessStateCache accessCache,
                                      ServicePlanService plans, TenantSubscriptionService subscriptions,
-                                     TenantSubscriptionRepository subscriptionRows) {
+                                     TenantSubscriptionRepository subscriptionRows,
+                                     org.springframework.jdbc.core.JdbcTemplate jdbc) {
         this.tenants = tenants;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
@@ -35,6 +37,7 @@ public class TenantProvisioningService {
         this.plans = plans;
         this.subscriptions = subscriptions;
         this.subscriptionRows = subscriptionRows;
+        this.jdbc = jdbc;
     }
 
     @Transactional
@@ -74,6 +77,11 @@ public class TenantProvisioningService {
         store.setEnabled(true);
         store.setIsDefault(true);
         stores.save(store);
+        // Provision the default warehouse immediately so the first order never needs to create it
+        // inside a concurrent checkout transaction.
+        jdbc.update("insert into saas_warehouses (tenant_id, store_id, code, name, enabled, is_default, created_at, updated_at) "
+                + "values (?, ?, 'default', '默认仓库', true, true, current_timestamp, current_timestamp)",
+                tenant.getId(), store.getId());
         subscriptions.initialize(tenant, plan.getCode(), request.expiresAt());
         return tenant;
     }

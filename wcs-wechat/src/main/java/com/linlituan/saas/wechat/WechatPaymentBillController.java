@@ -20,8 +20,28 @@ public class WechatPaymentBillController {
     }
 
     @PostMapping("/import")
-    public ApiResponse<WechatPaymentBillService.BillSummary> importBill(@RequestParam String date) {
-        return ApiResponse.ok(service.importBill(TenantContext.require().tenantId(), LocalDate.parse(date)));
+    public ApiResponse<WechatPaymentBillService.BillSummary> importBill(
+            @RequestParam String date,
+            @RequestParam(value = "file", required = false) org.springframework.web.multipart.MultipartFile file) {
+        String csv = null;
+        if (file != null && !file.isEmpty()) {
+            if (file.getSize() > 20 * 1024 * 1024L) {
+                throw new com.linlituan.saas.common.ApiException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "BILL_TOO_LARGE", "账单文件不能超过 20 MB");
+            }
+            try {
+                byte[] bytes = file.getBytes();
+                String content = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+                if (!content.contains("商户订单号") && bytes.length > 0 && (bytes[0] & 0xff) != 0x1f) {
+                    content = new String(bytes, java.nio.charset.Charset.forName("GB18030"));
+                }
+                csv = content;
+            } catch (java.io.IOException ex) {
+                throw new com.linlituan.saas.common.ApiException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "BILL_READ_ERROR", "账单文件读取失败");
+            }
+        }
+        return ApiResponse.ok(service.importBill(TenantContext.require().tenantId(), LocalDate.parse(date), csv));
     }
 
     @GetMapping("/summary")

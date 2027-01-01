@@ -62,6 +62,7 @@ public class SeckillOrderWorker {
         request.setAttempts(attempts); request.setProcessingStartedAt(null);
         request.setStatus(attempts >= MAX_ATTEMPTS ? "FAILED" : "REQUESTED");
         request.setErrorMessage("订单创建中断，等待恢复");
+        if (attempts >= MAX_ATTEMPTS) restoreFinalReservation(request);
         requests.save(request);
     }
 
@@ -75,7 +76,14 @@ public class SeckillOrderWorker {
             request.setErrorMessage(message.substring(0, Math.min(500, message.length())));
             boolean retryable = attempts < MAX_ATTEMPTS;
             request.setStatus(retryable ? "REQUESTED" : "FAILED");
+            if (!retryable) restoreFinalReservation(request);
             requests.save(request);
         }); } catch (Exception ex) { log.error("Unable to mark seckill request {} failed: {}", requestId, ex.getMessage()); }
+    }
+
+    private void restoreFinalReservation(SeckillOrderRequest request) {
+        if (Boolean.TRUE.equals(request.getRedisRestored())) return;
+        request.setRedisRestored(redis.restore(request.getTenantId(), request.getActivityId(),
+                request.getMemberId(), request.getId(), request.getQuantity()));
     }
 }

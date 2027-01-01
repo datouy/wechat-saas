@@ -47,6 +47,10 @@ public class TenantSubscriptionInvoice implements TenantScoped {
     private String email;
     @Column(length = 500)
     private String downloadUrl;
+    @Column(length = 32)
+    private String paymentChannel;
+    @Column(length = 120)
+    private String paymentReference;
     @Column(nullable = false)
     private Instant issuedAt;
     private Instant paidAt;

@@ -24,16 +24,19 @@ public class WechatPaymentReconciliationWorker {
     private final OrderService orderService;
     private final WechatPaymentApi payments;
     private final WechatLatePaymentService latePayments;
+    private final TenantWechatConfigService configs;
 
     public WechatPaymentReconciliationWorker(Environment environment, OrderRepository orders,
                                              OrderRefundRepository refunds, OrderService orderService,
-                                             WechatPaymentApi payments, WechatLatePaymentService latePayments) {
+                                             WechatPaymentApi payments, WechatLatePaymentService latePayments,
+                                             TenantWechatConfigService configs) {
         this.environment = environment;
         this.orders = orders;
         this.refunds = refunds;
         this.orderService = orderService;
         this.payments = payments;
         this.latePayments = latePayments;
+        this.configs = configs;
     }
 
     @Scheduled(fixedDelayString = "${app.wechat.payment-reconcile-ms:60000}",
@@ -41,6 +44,7 @@ public class WechatPaymentReconciliationWorker {
     @ScheduledJobLocked(key = "wechat-payment-reconciliation", leaseSeconds = 300)
     public void reconcile() {
         if (!environment.getProperty("app.wechat.real-payment-enabled", Boolean.class, false)) return;
+        reconcilePendingPayments();
         for (Order order : orders
                 .findTop100ByPaymentModeAndLatePaymentAtIsNotNullAndPaymentReconciledAtIsNullOrderByLatePaymentAtAsc("WECHAT")) {
             compensate(order);
@@ -65,10 +69,38 @@ public class WechatPaymentReconciliationWorker {
                 } else if ("CLOSED".equals(result.tradeState())) {
                     orderService.markPaymentReconciled(order.getTenantId(), order.getId());
                 } else if ("NOTPAY".equals(result.tradeState()) || "USERPAYING".equals(result.tradeState())) {
-                    payments.close(order.getTenantId(), order.getOrderNo());
+                    try { payments.close(order.getTenantId(), order.getOrderNo()); } catch (Exception ignored) { }
                 }
             } catch (Exception ex) {
                 log.warn("Payment reconciliation failed for order {}: {}", order.getOrderNo(), ex.getMessage());
+            }
+        }
+    }
+
+    private void reconcilePendingPayments() {
+        Instant now = Instant.now();
+        Instant activeSince = now.minus(24, ChronoUnit.HOURS);
+        Instant graceBefore = now.minus(45, java.time.temporal.ChronoUnit.SECONDS);
+        for (Order order : orders.findTop100ByStatusAndPaymentModeAndCreatedAtBetweenOrderByCreatedAtAsc(
+                "PENDING", "WECHAT", activeSince, graceBefore)) {
+            try {
+                TenantWechatConfigService.RuntimeConfig config = configs.runtime(order.getTenantId());
+                if (!config.paymentEnabled() || config.mock()) continue;
+                WechatPaymentApi.QueryResponse result = payments.query(order.getTenantId(), order.getOrderNo());
+                String state = result.tradeState();
+                if ("SUCCESS".equals(state)) {
+                    if (result.totalCent() != order.getPayAmountCent()) {
+                        log.error("Pending order amount mismatch {}: expected {}, got {}",
+                                order.getOrderNo(), order.getPayAmountCent(), result.totalCent());
+                        continue;
+                    }
+                    orderService.pay(order.getTenantId(), order.getId());
+                    log.info("Recovered paid order {} via active WeChat query", order.getOrderNo());
+                } else if ("CLOSED".equals(state) || "REVOKED".equals(state) || "PAYERROR".equals(state)) {
+                    orderService.cancel(order.getTenantId(), order.getId(), "微信支付单已关闭");
+                }
+            } catch (Exception ex) {
+                log.warn("Pending payment reconciliation failed for {}: {}", order.getOrderNo(), ex.getMessage());
             }
         }
     }

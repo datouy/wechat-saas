@@ -1,9 +1,16 @@
 name: wechat-saas
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   mysql:
     image: mysql:8.4
     restart: unless-stopped
+    logging: *default-logging
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:?请在 .env 中设置 MYSQL_DATABASE}
       MYSQL_USER: ${MYSQL_USER:?请在 .env 中设置 MYSQL_USER}
@@ -25,6 +32,7 @@ services:
       context: .
       dockerfile: wcs-admin/Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
@@ -38,6 +46,7 @@ services:
       APP_SCHEDULING_ENABLED: ${APP_SCHEDULING_ENABLED:-true}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}
       APP_SEED_ENABLED: "false"
       APP_BOOTSTRAP_ENABLED: "true"
       APP_BOOTSTRAP_PLATFORM_USERNAME: ${APP_BOOTSTRAP_PLATFORM_USERNAME:-}
@@ -45,6 +54,10 @@ services:
       APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME: ${APP_BOOTSTRAP_PLATFORM_DISPLAY_NAME:-平台管理员}
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-https://localhost}
       APP_WECHAT_REAL_PAYMENT_ENABLED: ${APP_WECHAT_REAL_PAYMENT_ENABLED:-false}
+      APP_PRIVACY_POLICY_TITLE: ${APP_PRIVACY_POLICY_TITLE:-会员隐私保护政策}
+      APP_PRIVACY_POLICY_URL: ${APP_PRIVACY_POLICY_URL:-}
+      APP_PRIVACY_CONTACT: ${APP_PRIVACY_CONTACT:-请通过小程序内经营者公示渠道联系我们}
+      APP_PRIVACY_RETENTION_DAYS: ${APP_PRIVACY_RETENTION_DAYS:-1095}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://localhost}
       APP_OBSERVABILITY_METRICS_TOKEN: ${APP_OBSERVABILITY_METRICS_TOKEN:-}
       APP_STORAGE_PROVIDER: ${APP_STORAGE_PROVIDER:-minio}
@@ -81,6 +94,7 @@ services:
   wcs-ui:
     build: ./wcs-ui
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       wcs-admin:
         condition: service_healthy
@@ -101,6 +115,7 @@ services:
         VITE_DEFAULT_TENANT: ${APP_DEFAULT_TENANT:-t-default}
         VITE_ALLOW_MOCK_LOGIN: "false"
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       wcs-admin:
         condition: service_healthy
@@ -115,6 +130,7 @@ services:
   gateway:
     image: caddy:2.8-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       APP_DOMAIN: ${APP_DOMAIN:-localhost}
     ports:
@@ -135,11 +151,14 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}"]
     volumes:
       - redis-data:/data
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -151,6 +170,7 @@ services:
       context: ./deploy/minio
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?请在 .env 中设置 MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 中设置 MINIO_ROOT_PASSWORD}

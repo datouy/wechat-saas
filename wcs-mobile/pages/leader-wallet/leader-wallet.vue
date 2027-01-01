@@ -2,6 +2,7 @@
 import { onShow } from '@dcloudio/uni-app'
 import { reactive, ref } from 'vue'
 import { api } from '../../api/client'
+import { formatDateTime } from '../../utils/datetime'
 import { label } from '../../utils/labels'
 
 const account = ref(null)
@@ -16,7 +17,7 @@ function money(cents) {
 }
 
 function time(value) {
-  return value ? String(value).replace('T', ' ').slice(0, 16) : ''
+  return formatDateTime(value)
 }
 
 async function load() {

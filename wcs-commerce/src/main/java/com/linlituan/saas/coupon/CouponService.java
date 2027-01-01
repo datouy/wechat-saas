@@ -63,12 +63,14 @@ public class CouponService {
 
     @Transactional
     public Coupon claim(Long tenantId, Long templateId, Long memberId) {
-        risk.check(tenantId, memberId, "COUPON_CLAIM", "COUPON_TEMPLATE", String.valueOf(templateId));
+        // Lock before any ordinary SELECT. Under MySQL REPEATABLE READ a snapshot taken before
+        // waiting on this lock would not see the coupon committed by the request ahead of us.
         CouponTemplate template = templates.findByIdAndTenantIdForUpdate(templateId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "优惠券模板不存在"));
         if (!Boolean.TRUE.equals(template.getEnabled())) {
             throw new ApiException(HttpStatus.CONFLICT, "COUPON_DISABLED", "优惠券已停用");
         }
+        risk.check(tenantId, memberId, "COUPON_CLAIM", "COUPON_TEMPLATE", String.valueOf(templateId));
         Member member = members.findByIdAndTenantId(memberId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会员不存在"));
         long claimed = coupons.countByTemplateIdAndMemberId(templateId, memberId);

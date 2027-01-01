@@ -7,9 +7,11 @@ const props = withDefaults(defineProps<{
   modelValue: string
   label?: string
   accept?: string
+  visibility?: 'PUBLIC' | 'PRIVATE'
 }>(), {
   label: '上传图片',
-  accept: 'image/jpeg,image/png,image/webp,image/gif'
+  accept: 'image/jpeg,image/png,image/webp,image/gif',
+  visibility: 'PUBLIC'
 })
 
 const emit = defineEmits<{
@@ -26,7 +28,7 @@ async function choose(event: Event) {
   if (!file) return
   uploading.value = true
   try {
-    const asset = await api.uploadAsset(file)
+    const asset = await api.uploadAsset(file, props.visibility)
     emit('update:modelValue', asset.url)
     ElMessage.success('素材已上传')
   } catch (err) {

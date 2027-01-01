@@ -111,7 +111,7 @@ public class WechatPaymentApi {
     public RefundResponse queryRefund(Long tenantId, String refundNo) {
         TenantWechatConfigService.RuntimeConfig config = configs.runtime(tenantId);
         String path = "/v3/refund/domestic/refunds/" + encodePath(refundNo);
-        JsonNode response = send(config, "GET", path, null);
+        JsonNode response = send(config, "GET", path, null, true);
         return new RefundResponse(response.path("status").asText("PROCESSING"),
                 response.path("refund_id").asText());
     }
@@ -125,8 +125,18 @@ public class WechatPaymentApi {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_BILL", "微信支付未返回账单下载地址");
         }
         try {
+            URI downloadUri = URI.create(downloadUrl);
+        if (!"https".equalsIgnoreCase(downloadUri.getScheme())
+                || !"api.mch.weixin.qq.com".equalsIgnoreCase(downloadUri.getHost())) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_BILL", "微信支付账单下载地址不合法");
+        }
+            String pathWithQuery = downloadUri.getRawPath()
+                    + (downloadUri.getRawQuery() == null ? "" : "?" + downloadUri.getRawQuery());
             HttpResponse<byte[]> response = httpClient.send(
-                    HttpRequest.newBuilder(URI.create(downloadUrl)).GET().timeout(Duration.ofSeconds(30)).build(),
+                    HttpRequest.newBuilder(downloadUri).GET()
+                            .header("Accept", "application/json")
+                            .header("Authorization", authorization(config, "GET", pathWithQuery, ""))
+                            .timeout(Duration.ofSeconds(30)).build(),
                     HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_BILL", "微信支付账单下载失败");
@@ -171,19 +181,24 @@ public class WechatPaymentApi {
         }
         for (TenantWechatConfigService.RuntimeConfig config : candidates) {
             try {
+                // A tenant with incomplete or malformed payment config must never abort the loop for
+                // every other tenant sharing the same WeChat platform public key ID.
+                if (blank(config.mchId()) || blank(config.appId()) || blank(config.publicKey())
+                        || blank(config.apiV3Key())
+                        || config.apiV3Key().trim().getBytes(StandardCharsets.UTF_8).length != 32) {
+                    continue;
+                }
                 verifySignature(config.publicKey(), timestamp, nonce, rawBody, signature);
                 JsonNode envelope = objectMapper.readTree(rawBody);
                 JsonNode payload = objectMapper.readTree(decrypt(config.apiV3Key(), envelope.path("resource")));
-                if (!required(config.mchId(), "商户号").equals(payload.path("mchid").asText())) {
+                if (!config.mchId().trim().equals(payload.path("mchid").asText())) {
                     continue;
                 }
                 String appId = payload.path("appid").asText("");
-                if (!appId.isBlank() && !required(config.appId(), "AppID").equals(appId)) {
+                if (!appId.isBlank() && !config.appId().trim().equals(appId)) {
                     continue;
                 }
                 return new VerifiedNotification(config.tenantId(), config.mchId(), payload);
-            } catch (ApiException ex) {
-                throw ex;
             } catch (Exception ignored) {
                 // Try the next tenant that uses the same WeChat platform public key id.
             }
@@ -193,6 +208,11 @@ public class WechatPaymentApi {
 
     private JsonNode send(TenantWechatConfigService.RuntimeConfig config, String method,
                           String path, Object body) {
+        return send(config, method, path, body, false);
+    }
+
+    private JsonNode send(TenantWechatConfigService.RuntimeConfig config, String method,
+                          String path, Object body, boolean allowNotFound) {
         try {
             String bodyJson = body == null ? "" : objectMapper.writeValueAsString(body);
             String authorization = authorization(config, method, path, bodyJson);
@@ -208,10 +228,14 @@ public class WechatPaymentApi {
             }
             HttpResponse<String> response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                if (allowNotFound && response.statusCode() == 404) {
+                    return objectMapper.createObjectNode().put("status", "NOT_FOUND");
+                }
+                String detail = explainWechatError(response.body());
                 log.warn("WeChat payment API {} {} returned HTTP {}: {}", method, path,
                         response.statusCode(), abbreviate(response.body()));
-                throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_PAY",
-                        "微信支付接口返回 HTTP " + response.statusCode());
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "WECHAT_PAY_" + response.statusCode(),
+                        "微信支付未受理：" + detail);
             }
             return objectMapper.readTree(response.body());
         } catch (ApiException ex) {
@@ -277,7 +301,14 @@ public class WechatPaymentApi {
     }
 
     private PublicKey publicKey(String pem) throws Exception {
-        byte[] der = Base64.getMimeDecoder().decode(normalizePem(pem, "PUBLIC KEY"));
+        String trimmed = pem == null ? "" : pem.trim();
+        if (trimmed.contains("BEGIN CERTIFICATE")) {
+            try (var input = new ByteArrayInputStream(trimmed.getBytes(StandardCharsets.UTF_8))) {
+                return java.security.cert.CertificateFactory.getInstance("X.509")
+                        .generateCertificate(input).getPublicKey();
+            }
+        }
+        byte[] der = Base64.getMimeDecoder().decode(normalizePem(trimmed, "PUBLIC KEY"));
         return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(der));
     }
 
@@ -320,6 +351,10 @@ public class WechatPaymentApi {
         return value.trim();
     }
 
+    private boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
     private String header(HttpHeaders headers, String name) {
         String value = headers.getFirst(name);
         return value == null ? "" : value;
@@ -332,6 +367,34 @@ public class WechatPaymentApi {
     private String abbreviate(String value) {
         if (value == null) return "";
         return value.length() <= 500 ? value : value.substring(0, 500);
+    }
+
+    private String explainWechatError(String rawBody) {
+        try {
+            JsonNode node = objectMapper.readTree(rawBody);
+            String code = node.path("code").asText("");
+            String message = node.path("message").asText("");
+            if (message.isBlank()) return abbreviate(rawBody);
+            String friendly = switch (code) {
+                case "PARAM_ERROR" -> "参数错误";
+                case "INVALID_REQUEST" -> "请求参数或商户权限有误";
+                case "APPID_MCHID_NOT_MATCH", "MCH_NOT_EXISTS" -> "AppID 与商户号未绑定或商户号不存在";
+                case "SIGN_ERROR" -> "商户私钥或证书序列号不正确，签名验证失败";
+                case "CERT_ERROR" -> "商户证书信息有误";
+                case "NOAUTH" -> "商户号未开通 JSAPI 支付权限";
+                case "NOTENOUGH" -> "商户号可用余额不足，请先在微信商户平台充值";
+                case "ORDERPAID" -> "订单已支付，请勿重复收款";
+                case "ORDERCLOSED" -> "订单已关闭，无法继续支付或退款";
+                case "ORDERNOTEXIST" -> "微信侧未找到该订单";
+                case "USERPAYING" -> "用户支付中，请稍后查询结果";
+                case "FREQUENCY_LIMITED", "RATELIMIT_EXCEEDED" -> "请求过于频繁，请稍后重试";
+                case "TRADE_OVERDUE", "BILL_NOT_EXIST" -> "账单尚未生成或所选日期无交易";
+                default -> message;
+            };
+            return friendly + (friendly.equals(message) ? "" : "（" + message + "）");
+        } catch (Exception ex) {
+            return abbreviate(rawBody);
+        }
     }
 
     public record QueryResponse(String tradeState, long totalCent) {

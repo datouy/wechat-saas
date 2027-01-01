@@ -19,6 +19,8 @@ import java.util.UUID;
 
 @Service
 public class AssetService {
+    public static final String PUBLIC = "PUBLIC";
+    public static final String PRIVATE = "PRIVATE";
     private static final Set<String> IMAGE_TYPES = Set.of("image/jpeg", "image/png", "image/webp", "image/gif");
     private static final Set<String> DOCUMENT_TYPES = Set.of("application/pdf");
     private final AssetRepository assets;
@@ -35,11 +37,30 @@ public class AssetService {
     }
 
     public List<AssetView> list(Long tenantId) {
-        return assets.findTop200ByTenantIdOrderByCreatedAtDesc(tenantId).stream().map(AssetView::from).toList();
+        // Member proof images are private records, not merchant material-library entries. Keeping
+        // them out of this list also prevents their original filenames from leaking to staff who
+        // only have product/storefront permission.
+        return assets.findTop200ByTenantIdAndMemberIdIsNullOrderByCreatedAtDesc(tenantId).stream()
+                .map(AssetView::from).toList();
     }
 
     @Transactional
     public AssetView upload(Long tenantId, Long userId, MultipartFile file) {
+        return upload(tenantId, userId, file, PUBLIC);
+    }
+
+    @Transactional
+    public AssetView upload(Long tenantId, Long userId, MultipartFile file, String visibility) {
+        return uploadInternal(tenantId, userId, null, file, visibility);
+    }
+
+    @Transactional
+    public AssetView uploadPrivateForMember(Long tenantId, Long memberId, MultipartFile file) {
+        return uploadInternal(tenantId, memberId, memberId, file, PRIVATE);
+    }
+
+    private AssetView uploadInternal(Long tenantId, Long userId, Long memberId, MultipartFile file, String visibility) {
+        String normalizedVisibility = PRIVATE.equalsIgnoreCase(visibility) ? PRIVATE : PUBLIC;
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "ASSET_EMPTY", "请选择素材文件");
         }
@@ -75,9 +96,17 @@ public class AssetService {
             asset.setMimeType(detectedType);
             asset.setSizeBytes(file.getSize());
             asset.setProvider(storage.provider());
-            asset.setUrl(stored.url());
+            asset.setUrl(PRIVATE.equals(normalizedVisibility) ? "private://" + key : stored.url());
+            asset.setVisibility(normalizedVisibility);
+            asset.setMemberId(memberId);
             asset.setCreatedBy(userId);
-            return AssetView.from(assets.saveAndFlush(asset));
+            asset = assets.saveAndFlush(asset);
+            if (PRIVATE.equals(normalizedVisibility)) {
+                asset.setUrl(memberId == null ? "/api/admin/assets/" + asset.getId() + "/content"
+                        : "/api/member/assets/" + asset.getId() + "/content");
+                asset = assets.saveAndFlush(asset);
+            }
+            return AssetView.from(asset);
         } catch (ApiException ex) {
             if (!rollbackCleanupRegistered) storage.delete(tenantId, key);
             throw ex;
@@ -89,8 +118,38 @@ public class AssetService {
 
     public AssetBinary read(Long tenantId, String key) {
         Asset asset = assets.findByTenantIdAndAssetKey(tenantId, key)
+                .filter(item -> PUBLIC.equals(item.getVisibility()))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSET_NOT_FOUND", "素材不存在"));
-        return new AssetBinary(storage.read(tenantId, key), asset.getMimeType(),
+        return binary(tenantId, asset);
+    }
+
+    public AssetBinary readForAdmin(Long tenantId, Long id) {
+        Asset asset = assets.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSET_NOT_FOUND", "素材不存在"));
+        return binary(tenantId, asset);
+    }
+
+    public AssetBinary readForMember(Long tenantId, Long memberId, Long id) {
+        Asset asset = assets.findByIdAndTenantId(id, tenantId)
+                .filter(item -> PRIVATE.equals(item.getVisibility()) && memberId.equals(item.getMemberId()))
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ASSET_NOT_FOUND", "附件不存在"));
+        return binary(tenantId, asset);
+    }
+
+    public List<Long> validatePrivateMemberAssets(Long tenantId, Long memberId, List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        List<Long> cleaned = ids.stream().filter(java.util.Objects::nonNull).distinct().limit(6).toList();
+        for (Long id : cleaned) {
+            boolean owned = assets.findByIdAndTenantId(id, tenantId)
+                    .filter(item -> PRIVATE.equals(item.getVisibility()) && memberId.equals(item.getMemberId()))
+                    .isPresent();
+            if (!owned) throw new ApiException(HttpStatus.BAD_REQUEST, "ASSET_OWNER", "售后凭证不存在或不属于当前账号");
+        }
+        return cleaned;
+    }
+
+    private AssetBinary binary(Long tenantId, Asset asset) {
+        return new AssetBinary(storage.read(tenantId, asset.getAssetKey()), asset.getMimeType(),
                 asset.getOriginalName(), asset.getCreatedAt());
     }
 
@@ -148,10 +207,10 @@ public class AssetService {
     }
 
     public record AssetView(Long id, String key, String originalName, String mimeType,
-                            Long sizeBytes, String provider, String url, Instant createdAt) {
+                            Long sizeBytes, String provider, String url, String visibility, Instant createdAt) {
         static AssetView from(Asset asset) {
             return new AssetView(asset.getId(), asset.getAssetKey(), asset.getOriginalName(),
-                    asset.getMimeType(), asset.getSizeBytes(), asset.getProvider(), asset.getUrl(),
+                    asset.getMimeType(), asset.getSizeBytes(), asset.getProvider(), asset.getUrl(), asset.getVisibility(),
                     asset.getCreatedAt());
         }
     }

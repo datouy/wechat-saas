@@ -9,6 +9,7 @@ import java.util.Optional;
 
 public interface AssetRepository extends JpaRepository<Asset, Long> {
     List<Asset> findTop200ByTenantIdOrderByCreatedAtDesc(Long tenantId);
+    List<Asset> findTop200ByTenantIdAndMemberIdIsNullOrderByCreatedAtDesc(Long tenantId);
     Optional<Asset> findByIdAndTenantId(Long id, Long tenantId);
     Optional<Asset> findByTenantIdAndAssetKey(Long tenantId, String assetKey);
 

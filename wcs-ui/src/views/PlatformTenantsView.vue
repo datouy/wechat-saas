@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import { label } from '../utils/labels'
@@ -14,6 +14,8 @@ const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const servicePlans = ref<ServicePlan[]>([])
+const plansLoading = ref(true)
+const planLoadError = ref('')
 const loading = ref(true)
 const error = ref('')
 const keyword = ref('')
@@ -28,7 +30,8 @@ const editing = ref<PlatformTenantRow | null>(null)
 const subscription = ref<TenantSubscription | null>(null)
 const invoices = ref<SubscriptionInvoice[]>([])
 const subscriptionLoading = ref(false)
-const renewalForm = reactive({ billingCycles: 1, invoiceTitle: '', taxNo: '', email: '', downloadUrl: '' })
+const renewalForm = reactive({ billingCycles: 1, invoiceTitle: '', taxNo: '', email: '', downloadUrl: '',
+  paymentChannel: 'OFFLINE', paymentReference: '' })
 const planForm = reactive({ planCode: 'STANDARD', maxMembers: 10000, maxProducts: 2000,
   maxStaff: 20, maxStores: 1, maxStorageMb: 2048 })
 
@@ -39,8 +42,10 @@ const createForm = reactive({
   ownerPassword: '',
   ownerDisplayName: '',
   expiresAt: '',
-  planCode: 'STANDARD'
+  planCode: ''
 })
+const selectedPlanAvailable = computed(() => servicePlans.value.some(plan => plan.code === createForm.planCode))
+const createDisabled = computed(() => creating.value || plansLoading.value || !selectedPlanAvailable.value)
 
 const lifecycleForm = reactive<{ status: PlatformTenantStatus; expiresAt: string }>({
   status: 'ACTIVE',
@@ -121,12 +126,20 @@ function openCreate() {
     ownerPassword: '',
     ownerDisplayName: '',
     expiresAt: '',
-    planCode: servicePlans.value[0]?.code || 'STANDARD'
+    planCode: servicePlans.value[0]?.code || ''
   })
   createDialog.value = true
 }
 
 async function createTenant() {
+  if (plansLoading.value) {
+    ElMessage.info('正在加载可选套餐，请稍候')
+    return
+  }
+  if (!selectedPlanAvailable.value) {
+    ElMessage.warning(planLoadError.value || '暂无可用开业套餐，请先初始化套餐后再创建商户')
+    return
+  }
   if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(createForm.code.trim())) {
     ElMessage.warning('租户标识需为 2-40 位小写字母、数字或连字符')
     return
@@ -135,8 +148,8 @@ async function createTenant() {
     ElMessage.warning('请完善租户和负责人信息')
     return
   }
-  if (createForm.ownerPassword.length < 8) {
-    ElMessage.warning('负责人密码至少 8 位')
+  if (createForm.ownerPassword.length < 10) {
+    ElMessage.warning('负责人密码至少 10 位，并同时包含字母和数字')
     return
   }
 
@@ -215,10 +228,21 @@ function subscriptionLabel(status: string) {
 }
 
 async function loadPlans() {
+  plansLoading.value = true
+  planLoadError.value = ''
   try {
-    servicePlans.value = await api.servicePlans()
-    if (!createForm.planCode && servicePlans.value.length) createForm.planCode = servicePlans.value[0].code
-  } catch { /* creation remains available with explicit backend defaults */ }
+    const rows = await api.servicePlans()
+    servicePlans.value = (rows || []).filter(plan => plan.active !== false && plan.code)
+    if (!servicePlans.value.some(plan => plan.code === createForm.planCode)) {
+      createForm.planCode = servicePlans.value[0]?.code || ''
+    }
+  } catch (err) {
+    servicePlans.value = []
+    createForm.planCode = ''
+    planLoadError.value = err instanceof Error ? err.message : '可选套餐加载失败'
+  } finally {
+    plansLoading.value = false
+  }
 }
 
 async function openSubscription(row: PlatformTenantRow) {
@@ -255,9 +279,9 @@ async function toggleAutoRenew() {
   if (!editing.value || !subscription.value) return
   try {
     subscription.value = await api.setTenantAutoRenew(editing.value.id, !subscription.value.autoRenew)
-    ElMessage.success(subscription.value.autoRenew ? '已启用自动续费' : '已关闭自动续费')
+    ElMessage.success(subscription.value.autoRenew ? '已启用到期自动出账，仍需确认收款' : '已关闭到期自动出账')
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '自动续费设置失败')
+    ElMessage.error(err instanceof Error ? err.message : '自动出账设置失败')
   }
 }
 
@@ -279,8 +303,15 @@ async function issueRenewalInvoice() {
 
 async function payInvoice(invoice: SubscriptionInvoice) {
   if (!editing.value) return
+  if (!renewalForm.paymentChannel.trim() || !renewalForm.paymentReference.trim()) {
+    ElMessage.warning('请填写收款渠道和交易流水号')
+    return
+  }
   try {
-    await api.payTenantRenewalInvoice(editing.value.id, invoice.id, renewalForm.downloadUrl || undefined)
+    await api.payTenantRenewalInvoice(editing.value.id, invoice.id, {
+      downloadUrl: renewalForm.downloadUrl || undefined,
+      paymentChannel: renewalForm.paymentChannel.trim(), paymentReference: renewalForm.paymentReference.trim()
+    })
     ElMessage.success('已确认收款并延长服务期')
     await Promise.all([loadSubscription(), load(), loadStats()])
   } catch (err) {
@@ -389,13 +420,17 @@ onMounted(() => Promise.all([load(), loadStats(), loadPlans()]))
           </el-form-item>
         </div>
         <el-form-item label="初始密码">
-          <el-input v-model="createForm.ownerPassword" type="password" show-password placeholder="至少 8 位" />
+          <el-input v-model="createForm.ownerPassword" type="password" show-password placeholder="至少 10 位，包含字母和数字" />
         </el-form-item>
         <el-form-item label="开业套餐">
-          <el-select v-model="createForm.planCode" style="width: 100%">
+          <el-select v-model="createForm.planCode" style="width: 100%" :loading="plansLoading"
+            :disabled="plansLoading || !servicePlans.length" placeholder="请选择开业套餐">
             <el-option v-for="plan in servicePlans" :key="plan.code" :value="plan.code"
               :label="planLabel(plan.code)" />
           </el-select>
+          <div v-if="plansLoading" class="plan-state">正在加载可选套餐…</div>
+          <div v-else-if="planLoadError" class="plan-state error">{{ planLoadError }}<button type="button" @click="loadPlans">重试</button></div>
+          <div v-else-if="!servicePlans.length" class="plan-state error">暂无可用开业套餐，请联系平台运维初始化套餐后再创建商户。</div>
         </el-form-item>
         <el-form-item label="服务到期时间">
           <el-date-picker v-model="createForm.expiresAt" type="datetime" value-format="YYYY-MM-DDTHH:mm" placeholder="留空表示长期有效" style="width: 100%" clearable />
@@ -403,7 +438,7 @@ onMounted(() => Promise.all([load(), loadStats(), loadPlans()]))
       </el-form>
       <template #footer>
         <button type="button" class="button" @click="createDialog = false">取消</button>
-        <button type="button" class="button primary" :disabled="creating" @click="createTenant">{{ creating ? '正在创建…' : '创建租户' }}</button>
+        <button type="button" class="button primary" :disabled="createDisabled" @click="createTenant">{{ creating ? '正在创建…' : '创建租户' }}</button>
       </template>
     </el-dialog>
 
@@ -450,7 +485,7 @@ onMounted(() => Promise.all([load(), loadStats(), loadPlans()]))
             <span class="subscription-badge" :class="subscription.status.toLowerCase()">{{ subscriptionLabel(subscription.status) }}</span>
             <div><strong>{{ subscription.planName }}</strong><small>{{ label('servicePlan', subscription.planCode, '自定义套餐') }} · 每 {{ subscription.billingMonths }} 个月 {{ money(subscription.priceCent) }}</small></div>
           </div>
-          <button type="button" class="button" @click="toggleAutoRenew">{{ subscription.autoRenew ? '关闭自动续费' : '启用自动续费' }}</button>
+          <button type="button" class="button" @click="toggleAutoRenew">{{ subscription.autoRenew ? '关闭到期自动出账' : '启用到期自动出账' }}</button>
         </div>
         <div class="subscription-dates">
           <div><span>当前周期</span><strong>{{ time(subscription.currentPeriodStart) }} — {{ time(subscription.currentPeriodEnd) }}</strong></div>
@@ -463,6 +498,8 @@ onMounted(() => Promise.all([load(), loadStats(), loadPlans()]))
           <el-form-item label="税号"><el-input v-model="renewalForm.taxNo" maxlength="64" /></el-form-item>
           <el-form-item label="接收邮箱"><el-input v-model="renewalForm.email" maxlength="120" /></el-form-item>
           <el-form-item label="发票文件地址"><el-input v-model="renewalForm.downloadUrl" maxlength="500" placeholder="确认收款时可填写" /></el-form-item>
+          <el-form-item label="收款渠道"><el-select v-model="renewalForm.paymentChannel"><el-option label="线下银行转账" value="OFFLINE" /><el-option label="对公收款确认" value="CORPORATE_RECEIPT" /></el-select></el-form-item>
+          <el-form-item label="交易流水号"><el-input v-model="renewalForm.paymentReference" maxlength="120" placeholder="银行回单号或内部收款凭证号" /></el-form-item>
         </div>
         <div class="renewal-actions"><button type="button" class="button primary" @click="issueRenewalInvoice">生成续费账单</button></div>
         <el-table :data="invoices" class="glass-table subscription-invoices" empty-text="暂无订阅账单">
@@ -527,6 +564,9 @@ onMounted(() => Promise.all([load(), loadStats(), loadPlans()]))
 .renewal-actions { margin: -4px 0 16px; display: flex; justify-content: flex-end; }
 .subscription-invoices { margin-top: 8px; }
 .dialog-intro { margin: -8px 0 18px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.42); color: var(--muted); font-size: 11px; line-height: 1.7; }
+.plan-state { width: 100%; margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.plan-state.error { color: #9f3f32; }
+.plan-state button { padding: 0; border: 0; background: transparent; color: #a7462e; font-size: 11px; text-decoration: underline; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .lifecycle-target { margin-bottom: 18px; padding: 16px; display: flex; align-items: center; gap: 12px; border: 1px solid var(--stroke-soft); border-radius: 16px; background: rgba(255,255,255,.36); }
 .lifecycle-target > span { width: 42px; height: 42px; border-radius: 14px; font-size: 20px; }

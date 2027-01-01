@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
@@ -66,6 +67,11 @@ public class AccessStateCache {
     }
     public void evictSession(Long tenantId, Long id) {
         evict("session:" + tenantId + ":" + id);
+    }
+    public void evictPrivacy(Long tenantId, Long memberId) {
+        for (String scope : List.of("profile", "order", "delivery", "marketing", "personalization")) {
+            evict("privacy:" + tenantId + ":" + memberId + ":" + scope);
+        }
     }
     private void putLocal(String key, Object value) {
         if (entries.size() > 20_000) entries.clear();

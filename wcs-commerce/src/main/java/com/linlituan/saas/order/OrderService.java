@@ -114,14 +114,30 @@ public class OrderService {
         return createForMemberInternal(tenantId, memberId, request, idempotencyKey, allowSeckill);
     }
 
+    @Transactional
+    public MemberOrderDtos.QuoteView quoteForMember(Long tenantId, Long memberId,
+                                                     MemberOrderDtos.CreateRequest request,
+                                                     boolean allowSeckill) {
+        validateRequest(request);
+        CheckoutPricing pricing = calculateCheckout(tenantId, memberId, request, allowSeckill, false);
+        List<MemberOrderDtos.QuoteItem> quoteItems = pricing.lines().stream()
+                .map(line -> new MemberOrderDtos.QuoteItem(line.item().getProductId(),
+                        line.item().getProductName(), line.imageUrl(), line.item().getSkuId(),
+                        line.item().getSkuName(), line.originalUnitPriceCent(), line.item().getUnitPriceCent(),
+                        line.item().getQuantity(), line.item().getSubtotalCent()))
+                .toList();
+        long discountAmount = Math.addExact(Math.addExact(pricing.priceDiscountCent(), pricing.couponAmountCent()),
+                Math.addExact(pricing.fullReductionDiscountCent(), pricing.memberDiscountCent()));
+        return new MemberOrderDtos.QuoteView(quoteItems, pricing.goodsAmountCent(), pricing.priceDiscountCent(),
+                pricing.couponAmountCent(), pricing.fullReductionDiscountCent(), pricing.memberDiscountCent(),
+                discountAmount, pricing.shippingFeeCent(), pricing.payAmountCent(),
+                pricing.fulfillmentInfo().deliveryType(), pricing.fulfillmentInfo().pickupPointName(),
+                pricing.fulfillmentInfo().pickupAddress(), pricing.fulfillmentInfo().deliveryAddress());
+    }
+
     private Order createForMemberInternal(Long tenantId, Long memberId, MemberOrderDtos.CreateRequest request,
                                           String idempotencyKey, boolean allowSeckill) {
-        if (request == null || request.items() == null || request.items().isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "订单商品不能为空");
-        }
-        if (request.items().size() > 50) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "单个订单最多包含 50 种商品");
-        }
+        validateRequest(request);
         String normalizedKey = normalizeKey(idempotencyKey);
         lockMember(tenantId, memberId);
         if (normalizedKey != null) {
@@ -133,66 +149,9 @@ public class OrderService {
                 return existing;
             }
         }
-        if (request.groupBuyId() != null && request.items().size() != 1) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_ORDER_ITEMS", "团购订单只能包含团购商品");
-        }
-
-        FulfillmentPort.FulfillmentInfo fulfillmentInfo = fulfillment.resolve(tenantId, memberId,
-                request.deliveryType(), request.pickupPointId(), request.addressId());
-        GroupBuyPricingPort.Quote groupQuote = request.groupBuyId() == null ? null
-                : groupBuys.quote(tenantId, request.groupBuyId(), request.groupBuySessionId(), memberId,
-                        request.items().get(0).productId(), request.items().get(0).skuId());
-        PromotionService.PromotionQuote promotionQuote = groupQuote == null && request.items().size() == 1
-                ? promotions.quote(tenantId, memberId, request.items().get(0).productId(),
-                        request.items().get(0).skuId(), allowSeckill) : null;
-
-        List<OrderItem> lines = new ArrayList<>();
-        long goodsAmount = 0;
-        for (MemberOrderDtos.ItemRequest item : request.items()) {
-            if (item == null || item.productId() == null) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "请选择订单商品");
-            }
-            if (item.quantity() < 1 || item.quantity() > CartDtos.MAX_LINE_QUANTITY) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_QUANTITY",
-                        "商品数量必须在 1 到 " + CartDtos.MAX_LINE_QUANTITY + " 之间");
-            }
-            Product product = products.findByIdAndTenantIdForUpdate(item.productId(), tenantId)
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在"));
-            if (!Boolean.TRUE.equals(product.getOnSale())) {
-                throw new ApiException(HttpStatus.CONFLICT, "PRODUCT_OFFLINE", "商品已下架: " + product.getName());
-            }
-            int quantity = item.quantity();
-            ProductSku sku = resolveSkuForUpdate(tenantId, product, item.skuId());
-            if (sku.getStock() < quantity) {
-                throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "规格库存不足: " + product.getName());
-            }
-            long normalPrice = sku.getPriceCent();
-            long unitPrice = groupQuote != null ? groupQuote.priceCent()
-                    : (promotionQuote != null ? promotionQuote.priceCent() : normalPrice);
-            OrderItem line = new OrderItem();
-            line.setProductId(product.getId());
-            line.setProductName(product.getName());
-            line.setSkuId(sku.getId());
-            line.setSkuName(sku.getSpecName());
-            line.setUnitPriceCent(unitPrice);
-            line.setQuantity(quantity);
-            line.setSubtotalCent(Math.multiplyExact(unitPrice, quantity));
-            lines.add(line);
-            goodsAmount = Math.addExact(goodsAmount, line.getSubtotalCent());
-        }
-
-        Coupon coupon = request.couponId() == null ? null
-                : coupons.validateForCheckout(tenantId, request.couponId(), memberId, goodsAmount);
-        long couponAmount = coupon == null ? 0 : Math.min(goodsAmount, coupon.getAmountCent());
-        PromotionService.FullReductionResult reduction = promotions.bestReduction(tenantId, goodsAmount);
-        long reductionAmount = reduction == null ? 0 : Math.min(goodsAmount - couponAmount, reduction.discountCent());
-        ShippingDtos.Quote shippingQuote = shipping.quote(tenantId, fulfillmentInfo, goodsAmount);
-        long discountedGoods = goodsAmount - couponAmount - reductionAmount;
-        MemberLevelService.CheckoutBenefits memberBenefits = memberLevels.checkoutBenefits(tenantId, memberId);
-        long memberPrice = memberBenefits.discounted(discountedGoods);
-        long memberDiscount = discountedGoods - memberPrice;
-        long shippingFee = memberBenefits.freeShipping() ? 0L : shippingQuote.feeCent();
-        long payAmount = memberPrice + shippingFee;
+        CheckoutPricing pricing = calculateCheckout(tenantId, memberId, request, allowSeckill, true);
+        List<OrderItem> lines = pricing.lines().stream().map(PricedLine::item).toList();
+        FulfillmentPort.FulfillmentInfo fulfillmentInfo = pricing.fulfillmentInfo();
 
         Order order = new Order();
         order.setTenantId(tenantId);
@@ -201,29 +160,26 @@ public class OrderService {
                 .replace("-", "").substring(0, 6).toUpperCase());
         order.setStatus("PENDING");
         order.setPaymentMode(paymentModes.mode(tenantId));
-        order.setGoodsAmountCent(goodsAmount);
-        order.setShippingFeeCent(shippingFee);
-        order.setShippingTemplateId(shippingQuote.templateId());
+        order.setGoodsAmountCent(pricing.goodsAmountCent());
+        order.setShippingFeeCent(pricing.shippingFeeCent());
+        order.setShippingTemplateId(pricing.shippingQuote().templateId());
         order.setCouponId(request.couponId());
-        order.setCouponAmountCent(couponAmount);
-        order.setPayAmountCent(payAmount);
+        order.setCouponAmountCent(pricing.couponAmountCent());
+        order.setPayAmountCent(pricing.payAmountCent());
         order.setGroupBuyId(request.groupBuyId());
         order.setGroupBuySessionId(request.groupBuySessionId());
-        if (promotionQuote != null) {
-            order.setMarketingType(promotionQuote.activityType());
-            order.setMarketingActivityId(promotionQuote.activityId());
-            Product firstProduct = products.findByIdAndTenantId(request.items().get(0).productId(), tenantId).orElse(null);
-            long normal = firstProduct == null ? promotionQuote.priceCent() : firstProduct.getPriceCent();
-            order.setMarketingDiscountCent(Math.max(0, normal - promotionQuote.priceCent())
-                    * request.items().get(0).quantity());
-        } else if (reduction != null && reductionAmount > 0) {
+        if (pricing.promotionQuote() != null) {
+            order.setMarketingType(pricing.promotionQuote().activityType());
+            order.setMarketingActivityId(pricing.promotionQuote().activityId());
+            order.setMarketingDiscountCent(pricing.priceDiscountCent());
+        } else if (pricing.fullReduction() != null && pricing.fullReductionDiscountCent() > 0) {
             order.setMarketingType("FULL_REDUCTION");
-            order.setMarketingActivityId(reduction.ruleId());
-            order.setMarketingDiscountCent(reductionAmount);
+            order.setMarketingActivityId(pricing.fullReduction().ruleId());
+            order.setMarketingDiscountCent(pricing.fullReductionDiscountCent());
         }
-        order.setMemberLevelId(memberBenefits.levelId());
-        order.setMemberLevelName(memberBenefits.levelName());
-        order.setMemberDiscountCent(memberDiscount);
+        order.setMemberLevelId(pricing.memberBenefits().levelId());
+        order.setMemberLevelName(pricing.memberBenefits().levelName());
+        order.setMemberDiscountCent(pricing.memberDiscountCent());
         if ("PICKUP".equals(fulfillmentInfo.deliveryType())) {
             order.setPickupCode("PK" + UUID.randomUUID().toString().replace("-", "")
                     .substring(0, 10).toUpperCase());
@@ -242,7 +198,9 @@ public class OrderService {
         order.setRemark(trim(request.remark(), 200));
         order.setIdempotencyKey(normalizedKey);
         orders.save(order);
-        if (promotionQuote != null) promotions.reserve(tenantId, promotionQuote, request.items().get(0).quantity());
+        if (pricing.promotionQuote() != null) {
+            promotions.reserve(tenantId, pricing.promotionQuote(), request.items().get(0).quantity());
+        }
 
         for (OrderItem line : lines) {
             line.setOrderId(order.getId());
@@ -253,13 +211,98 @@ public class OrderService {
             groupBuys.attachOrder(tenantId, request.groupBuyId(), request.groupBuySessionId(), memberId,
                     order.getId(), order.getOrderNo());
         }
-        if (coupon != null) {
-            coupons.reserve(tenantId, coupon.getId(), memberId, order.getId());
+        if (pricing.coupon() != null) {
+            coupons.reserve(tenantId, pricing.coupon().getId(), memberId, order.getId());
         }
         audit(tenantId, "order.create", "order", String.valueOf(order.getId()),
                 Map.of("orderNo", order.getOrderNo(), "amountCent", order.getPayAmountCent(),
-                        "couponAmountCent", couponAmount));
+                        "couponAmountCent", pricing.couponAmountCent()));
         return order;
+    }
+
+    private CheckoutPricing calculateCheckout(Long tenantId, Long memberId, MemberOrderDtos.CreateRequest request,
+                                               boolean allowSeckill, boolean lockForCheckout) {
+        if (!lockForCheckout) {
+            members.findByIdAndTenantId(memberId, tenantId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会员不存在"));
+        }
+        FulfillmentPort.FulfillmentInfo fulfillmentInfo = fulfillment.resolve(tenantId, memberId,
+                request.deliveryType(), request.pickupPointId(), request.addressId());
+        GroupBuyPricingPort.Quote groupQuote = request.groupBuyId() == null ? null
+                : groupBuys.quote(tenantId, request.groupBuyId(), request.groupBuySessionId(), memberId,
+                        request.items().get(0).productId(), request.items().get(0).skuId());
+        PromotionService.PromotionQuote promotionQuote = groupQuote == null && request.items().size() == 1
+                ? promotions.quote(tenantId, memberId, request.items().get(0).productId(),
+                        request.items().get(0).skuId(), allowSeckill) : null;
+
+        List<PricedLine> pricedLines = new ArrayList<>();
+        long goodsAmount = 0;
+        long priceDiscount = 0;
+        for (MemberOrderDtos.ItemRequest item : request.items()) {
+            if (item == null || item.productId() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "请选择订单商品");
+            }
+            if (item.quantity() < 1 || item.quantity() > CartDtos.MAX_LINE_QUANTITY) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_QUANTITY",
+                        "商品数量必须在 1 到 " + CartDtos.MAX_LINE_QUANTITY + " 之间");
+            }
+            Product product = (lockForCheckout
+                    ? products.findByIdAndTenantIdForUpdate(item.productId(), tenantId)
+                    : products.findByIdAndTenantId(item.productId(), tenantId))
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "商品不存在"));
+            if (!Boolean.TRUE.equals(product.getOnSale())) {
+                throw new ApiException(HttpStatus.CONFLICT, "PRODUCT_OFFLINE", "商品已下架: " + product.getName());
+            }
+            ProductSku sku = resolveSku(tenantId, product, item.skuId(), lockForCheckout);
+            if (sku.getStock() < item.quantity()) {
+                throw new ApiException(HttpStatus.CONFLICT, "STOCK_SHORTAGE", "规格库存不足: " + product.getName());
+            }
+            long normalPrice = sku.getPriceCent();
+            long unitPrice = groupQuote != null ? groupQuote.priceCent()
+                    : (promotionQuote != null ? promotionQuote.priceCent() : normalPrice);
+            OrderItem line = new OrderItem();
+            line.setProductId(product.getId());
+            line.setProductName(product.getName());
+            line.setSkuId(sku.getId());
+            line.setSkuName(sku.getSpecName());
+            line.setUnitPriceCent(unitPrice);
+            line.setQuantity(item.quantity());
+            line.setSubtotalCent(Math.multiplyExact(unitPrice, item.quantity()));
+            pricedLines.add(new PricedLine(line, sku.getImageUrl() == null || sku.getImageUrl().isBlank()
+                    ? product.getImageUrl() : sku.getImageUrl(), normalPrice));
+            goodsAmount = Math.addExact(goodsAmount, line.getSubtotalCent());
+            priceDiscount = Math.addExact(priceDiscount,
+                    Math.multiplyExact(Math.max(0, normalPrice - unitPrice), item.quantity()));
+        }
+
+        Coupon coupon = request.couponId() == null ? null
+                : coupons.validateForCheckout(tenantId, request.couponId(), memberId, goodsAmount);
+        long couponAmount = coupon == null ? 0 : Math.min(goodsAmount, coupon.getAmountCent());
+        PromotionService.FullReductionResult reduction = promotions.bestReduction(tenantId, goodsAmount);
+        long reductionAmount = reduction == null ? 0
+                : Math.min(goodsAmount - couponAmount, reduction.discountCent());
+        ShippingDtos.Quote shippingQuote = shipping.quote(tenantId, fulfillmentInfo, goodsAmount);
+        long discountedGoods = goodsAmount - couponAmount - reductionAmount;
+        MemberLevelService.CheckoutBenefits memberBenefits = memberLevels.checkoutBenefits(tenantId, memberId);
+        long memberPrice = memberBenefits.discounted(discountedGoods);
+        long memberDiscount = discountedGoods - memberPrice;
+        long shippingFee = memberBenefits.freeShipping() ? 0L : shippingQuote.feeCent();
+        long payAmount = memberPrice + shippingFee;
+        return new CheckoutPricing(pricedLines, goodsAmount, priceDiscount, couponAmount,
+                reductionAmount, memberDiscount, shippingFee, payAmount, fulfillmentInfo, coupon,
+                promotionQuote, reduction, memberBenefits, shippingQuote);
+    }
+
+    private void validateRequest(MemberOrderDtos.CreateRequest request) {
+        if (request == null || request.items() == null || request.items().isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "订单商品不能为空");
+        }
+        if (request.items().size() > 50) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "ORDER_ITEMS", "单个订单最多包含 50 种商品");
+        }
+        if (request.groupBuyId() != null && request.items().size() != 1) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "GROUP_ORDER_ITEMS", "团购订单只能包含团购商品");
+        }
     }
 
     @Transactional
@@ -314,8 +357,15 @@ public class OrderService {
     @Transactional
     public Order deliver(Long tenantId, Long id, OrderDtos.DeliverRequest request) {
         Order order = lockOrder(tenantId, id);
+        if (request == null || request.company() == null || request.company().isBlank()
+                || request.trackingNo() == null || request.trackingNo().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "物流公司和物流单号不能为空");
+        }
         if (!"PAID".equals(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "仅已支付订单可发货");
+        }
+        if ("PICKUP".equals(order.getDeliveryType())) {
+            throw new ApiException(HttpStatus.CONFLICT, "DELIVERY_TYPE", "自提订单请使用自提码核销");
         }
         order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.DELIVERING).name());
         order.setDeliveredAt(Instant.now());
@@ -385,7 +435,9 @@ public class OrderService {
         if (rows == null || rows.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "请选择订单");
         List<Order> result = new ArrayList<>();
         for (OrderDtos.BulkDeliverItem row : rows) {
-            if (row == null || row.orderId() == null) continue;
+            if (row == null || row.orderId() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION", "发货清单中存在空订单");
+            }
             result.add(deliver(tenantId, row.orderId(), new OrderDtos.DeliverRequest(row.company(), row.trackingNo())));
         }
         return result;
@@ -434,6 +486,48 @@ public class OrderService {
         return refundCoordinator.request(tenantId, id, amountCent, reason, idempotencyKey);
     }
 
+    public OrderRefund refund(Long tenantId, Long id, Long amountCent, String reason, String idempotencyKey,
+                              Boolean restoreStock) {
+        return refundCoordinator.request(tenantId, id, amountCent, reason, idempotencyKey, restoreStock);
+    }
+
+    public OrderRefund retryFailedRefund(Long tenantId, Long id, Long refundId) {
+        return refundCoordinator.retryFailed(tenantId, id, refundId);
+    }
+
+    public OrderRefund findRefund(Long tenantId, Long refundId) {
+        return refundCoordinator.findByIdAndTenant(refundId, tenantId);
+    }
+
+    public List<OrderRefund> refundsForOrder(Long tenantId, Long orderId) {
+        return refunds.findByTenantIdAndOrderIdOrderByCreatedAtDesc(tenantId, orderId);
+    }
+
+    /** Merchant-triggered active query for a real WeChat payment that is still PENDING locally. */
+    public Order syncWechatPayment(Long tenantId, Long orderId) {
+        Order order = lockOrder(tenantId, orderId);
+        if (!"WECHAT".equals(order.getPaymentMode()) || !"PENDING".equals(order.getStatus())) return order;
+        return order;
+    }
+
+    public void restoreStockForItem(Long tenantId, Long orderId, Long orderItemId, int quantity) {
+        if (orderItemId == null || quantity <= 0) return;
+        Order order = lockOrder(tenantId, orderId);
+        int units = inventory.restoreForItems(tenantId, order, List.of(orderItemId));
+        if (units == 0 && !inventory.hasReservations(tenantId, orderId)) {
+            // Legacy order without warehouse reservations.
+            Product product = items.findByOrderId(orderId).stream()
+                    .filter(line -> line.getId().equals(orderItemId))
+                    .findFirst().flatMap(line -> products.findByIdAndTenantIdForUpdate(line.getProductId(), tenantId))
+                    .orElse(null);
+            if (product != null) {
+                product.setStock(product.getStock() + quantity);
+                product.setSales(Math.max(0, product.getSales() - quantity));
+                products.save(product);
+            }
+        }
+    }
+
     @Transactional
     public void registerLatePayment(Long tenantId, Long id) {
         Order order = lockOrder(tenantId, id);
@@ -453,13 +547,11 @@ public class OrderService {
         String key = "late-payment-" + id;
         OrderRefund existing = refunds.findByTenantIdAndIdempotencyKey(tenantId, key).orElse(null);
         if (existing != null && "FAILED".equals(existing.getStatus())) {
-            existing.setStatus("REQUESTED");
-            existing.setErrorMessage(null);
-            existing.setSubmittingAt(null);
-            refunds.saveAndFlush(existing);
-            refundCoordinator.submit(existing.getId());
-            return refunds.findById(existing.getId()).orElse(existing);
+            // Reuse the normal failed-refund transition so the order's in-flight refund amount
+            // and the refund row are restored atomically before the same refund number is retried.
+            return refundCoordinator.retryFailed(tenantId, id, existing.getId());
         }
+        if (existing != null) return existing;
         return refundCoordinator.requestLatePayment(tenantId, id, null,
                 "订单取消后收到迟到支付，自动原路退款", key);
     }
@@ -475,6 +567,11 @@ public class OrderService {
 
     @Transactional
     public OrderRefund confirmRefund(Long tenantId, String refundNo, boolean success) {
+        return confirmRefund(tenantId, refundNo, success, null);
+    }
+
+    @Transactional
+    public OrderRefund confirmRefund(Long tenantId, String refundNo, boolean success, String errorMessage) {
         OrderRefund snapshot = refunds.findByTenantIdAndRefundNo(tenantId, refundNo)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "退款记录不存在"));
         Order order = lockOrder(tenantId, snapshot.getOrderId());
@@ -487,13 +584,33 @@ public class OrderService {
         order.setRefundProcessingAmountCent(processing);
         if (success) {
             refund.setStatus("SUCCESS");
+            refund.setCompletedAt(Instant.now());
             finishRefund(tenantId, order, refund);
         } else {
             refund.setStatus("FAILED");
+            refund.setErrorMessage(errorMessage);
             orders.save(order);
             refunds.save(refund);
             audit.recordAsSystem(tenantId, "order.refund.failed", "order", String.valueOf(order.getId()),
                     Map.of("refundNo", refundNo));
+        }
+        for (OrderLifecycleListener listener : listeners) {
+            // Listener runs after the money-refund transaction commits, in its own transaction.
+            Runnable run = () -> {
+                try { listener.onRefundStatusChanged(refund, success); }
+                catch (Exception ex) {
+                    org.slf4j.LoggerFactory.getLogger(OrderService.class)
+                            .error("Refund status listener failed for {}", refundNo, ex);
+                }
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCommit() { run.run(); }
+                        });
+            } else {
+                run.run();
+            }
         }
         return refund;
     }
@@ -506,7 +623,9 @@ public class OrderService {
         if (refund.isCompensation()) {
             order.setPaymentReconciledAt(Instant.now());
         } else if (full && !"REFUNDED".equals(order.getStatus())) {
-            restoreInventory(tenantId, order);
+            if (shouldRestoreStock(order, refund)) {
+                restoreInventory(tenantId, order);
+            }
             Member member = lockMember(tenantId, order.getMemberId());
             member.setTotalSpentCent(Math.max(0, member.getTotalSpentCent() - order.getPayAmountCent()));
             member.setOrderCount(Math.max(0, member.getOrderCount() - 1));
@@ -515,18 +634,21 @@ public class OrderService {
                     .mapToLong(PointsLedgerEntry::getChangeAmount)
                     .filter(value -> value > 0)
                     .sum();
-            if (earned > 0) {
-                member.setPoints(member.getPoints() - earned);
+            long pointsAvailable = Math.max(0L, member.getPoints());
+            long pointsToDeduct = Math.min(pointsAvailable, earned);
+            if (pointsToDeduct > 0) {
+                member.setPoints(pointsAvailable - pointsToDeduct);
                 PointsLedgerEntry entry = new PointsLedgerEntry();
                 entry.setTenantId(tenantId);
                 entry.setMemberId(member.getId());
-                entry.setChangeAmount(-earned);
-                entry.setReason("全额退款扣回订单积分");
+                entry.setChangeAmount(-pointsToDeduct);
+                entry.setReason(pointsToDeduct < earned
+                        ? "全额退款扣回剩余可用订单积分（已使用积分不追成负数）" : "全额退款扣回订单积分");
                 entry.setRefId(order.getOrderNo());
                 pointsLedger.save(entry);
             }
             members.save(member);
-            if (order.getCouponId() != null) {
+            if (order.getCouponId() != null && shouldReturnCoupon(order, refund)) {
                 coupons.restoreAfterRefund(tenantId, order.getCouponId(), order.getId());
             }
             order.setStatus(OrderStatus.valueOf(order).requireNext(OrderStatus.REFUNDED).name());
@@ -550,6 +672,22 @@ public class OrderService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "会员不存在"));
     }
 
+    private boolean shouldRestoreStock(Order order, OrderRefund refund) {
+        if (Boolean.TRUE.equals(refund.getRestoreStock())) return true;
+        if (Boolean.FALSE.equals(refund.getRestoreStock())) return false;
+        // Automatic default (caller did not choose): restore only an unshipped order
+        // refunded in full in a single shot.
+        return "PAID".equals(order.getStatus())
+                && order.getRefundedAmountCent() - refund.getAmountCent() <= 0;
+    }
+
+    private boolean shouldReturnCoupon(Order order, OrderRefund refund) {
+        if (Boolean.TRUE.equals(refund.getRestoreStock())) return true;
+        boolean noPriorRefund = order.getRefundedAmountCent() != null
+                && order.getRefundedAmountCent() - refund.getAmountCent() <= 0;
+        return noPriorRefund && "PAID".equals(order.getStatus());
+    }
+
     private void restoreInventory(Long tenantId, Order order) {
         for (OrderItem item : items.findByOrderId(order.getId())) {
             Product product = products.findByIdAndTenantIdForUpdate(item.getProductId(), tenantId).orElse(null);
@@ -567,19 +705,41 @@ public class OrderService {
         inventory.restore(tenantId, order);
     }
 
-    private ProductSku resolveSkuForUpdate(Long tenantId, Product product, Long skuId) {
+    private ProductSku resolveSku(Long tenantId, Product product, Long skuId, boolean forUpdate) {
         ProductSku sku;
         if (skuId == null) {
             sku = skus.findFirstByTenantIdAndProductIdAndEnabledTrueOrderByIdAsc(tenantId, product.getId())
-                    .orElseGet(() -> createDefaultSku(product));
-            sku = skus.findForUpdate(sku.getId(), tenantId, product.getId()).orElse(sku);
+                    .orElse(null);
+            if (sku == null) {
+                return forUpdate ? createDefaultSku(product) : virtualDefaultSku(product);
+            }
+            if (forUpdate) {
+                sku = skus.findForUpdate(sku.getId(), tenantId, product.getId()).orElse(sku);
+            }
         } else {
-            sku = skus.findForUpdate(skuId, tenantId, product.getId())
+            sku = (forUpdate ? skus.findForUpdate(skuId, tenantId, product.getId())
+                    : skus.findByIdAndTenantIdAndProductId(skuId, tenantId, product.getId()))
                     .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "SKU_INVALID", "商品规格不存在"));
         }
         if (!Boolean.TRUE.equals(sku.getEnabled())) {
             throw new ApiException(HttpStatus.CONFLICT, "SKU_DISABLED", "商品规格已停用");
         }
+        return sku;
+    }
+
+    private ProductSku virtualDefaultSku(Product product) {
+        ProductSku sku = new ProductSku();
+        sku.setTenantId(product.getTenantId());
+        sku.setProductId(product.getId());
+        sku.setSkuCode("DEFAULT-" + product.getId());
+        sku.setSpecJson("{}");
+        sku.setSpecName("默认规格");
+        sku.setPriceCent(product.getPriceCent());
+        sku.setOriginalPriceCent(product.getOriginalPriceCent());
+        sku.setStock(product.getStock());
+        sku.setSales(product.getSales());
+        sku.setImageUrl(product.getImageUrl());
+        sku.setEnabled(true);
         return sku;
     }
 
@@ -637,5 +797,16 @@ public class OrderService {
     private String trim(String value, int max) {
         return value == null ? "" : value.trim().substring(0, Math.min(max, value.trim().length()));
     }
+
+    private record PricedLine(OrderItem item, String imageUrl, long originalUnitPriceCent) { }
+
+    private record CheckoutPricing(List<PricedLine> lines, long goodsAmountCent, long priceDiscountCent,
+                                   long couponAmountCent, long fullReductionDiscountCent,
+                                   long memberDiscountCent, long shippingFeeCent, long payAmountCent,
+                                   FulfillmentPort.FulfillmentInfo fulfillmentInfo, Coupon coupon,
+                                   PromotionService.PromotionQuote promotionQuote,
+                                   PromotionService.FullReductionResult fullReduction,
+                                   MemberLevelService.CheckoutBenefits memberBenefits,
+                                   ShippingDtos.Quote shippingQuote) { }
 
 }

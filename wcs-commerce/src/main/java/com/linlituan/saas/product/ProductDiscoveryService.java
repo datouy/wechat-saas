@@ -18,16 +18,19 @@ public class ProductDiscoveryService {
     private final ProductRepository products;
     private final ProductService productService;
     private final com.linlituan.saas.order.OrderItemRepository orderItems;
+    private final com.linlituan.saas.member.PrivacyConsentService privacy;
 
     public ProductDiscoveryService(ProductMetricDailyRepository metrics,
                                    ProductBehaviorEventRepository events,
                                    ProductRepository products, ProductService productService,
-                                   com.linlituan.saas.order.OrderItemRepository orderItems) {
+                                   com.linlituan.saas.order.OrderItemRepository orderItems,
+                                   com.linlituan.saas.member.PrivacyConsentService privacy) {
         this.metrics = metrics;
         this.events = events;
         this.products = products;
         this.productService = productService;
         this.orderItems = orderItems;
+        this.privacy = privacy;
     }
 
     public List<ProductDtos.ProductView> hot(Long tenantId, int days, int limit) {
@@ -40,6 +43,9 @@ public class ProductDiscoveryService {
 
     public List<ProductDtos.ProductView> recommendations(Long tenantId, Long memberId, int limit) {
         int safeLimit = Math.min(50, Math.max(1, limit));
+        if (!privacy.allows(tenantId, memberId, "personalization")) {
+            return hot(tenantId, 30, safeLimit);
+        }
         List<ProductBehaviorEvent> recent = events
                 .findTop20ByTenantIdAndMemberIdAndCreatedAtAfterOrderByCreatedAtDesc(
                         tenantId, memberId, Instant.now().minus(30, ChronoUnit.DAYS));

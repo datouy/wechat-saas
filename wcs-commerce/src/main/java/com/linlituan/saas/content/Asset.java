@@ -36,6 +36,9 @@ public class Asset implements TenantScoped {
     private String provider;
     @Column(nullable = false, length = 500)
     private String url;
+    @Column(nullable = false, length = 16)
+    private String visibility = "PUBLIC";
+    private Long memberId;
     private Long createdBy;
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

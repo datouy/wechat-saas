@@ -56,6 +56,45 @@ public class OrderInventoryService {
         }
     }
 
+    /**
+     * Restores stock for specific order items (e.g. a returned item in an after-sale) and marks
+     * their reservations RESTORED so a later full refund never restores the same units twice.
+     * Returns the number of units actually restored.
+     */
+    public int restoreForItems(Long tenantId, Order order, java.util.Collection<Long> orderItemIds) {
+        if (orderItemIds == null || orderItemIds.isEmpty()) return 0;
+        List<OrderInventoryReservation> all = reservations.findForUpdate(tenantId, order.getId());
+        java.util.Set<Long> target = new java.util.HashSet<>(orderItemIds);
+        int restoredUnits = 0;
+        java.util.Set<Long> productsTouched = new java.util.HashSet<>();
+        for (OrderInventoryReservation reservation : all) {
+            if (!target.contains(reservation.getOrderItemId())) continue;
+            if ("RESTORED".equals(reservation.getStatus())) continue;
+            boolean reserved = "RESERVED".equals(reservation.getStatus());
+            ProductSku sku = skus.findForUpdate(reservation.getSkuId(), tenantId, reservation.getProductId()).orElseThrow();
+            warehouses.change(tenantId, reservation.getWarehouseId(), sku, reserved ? 0 : reservation.getQuantity(),
+                    reserved ? -reservation.getQuantity() : 0, "RESTORE", order.getOrderNo(), "售后退货入库回补库存");
+            reservation.setStatus("RESTORED"); reservation.setRestoredAt(Instant.now()); reservations.save(reservation);
+            restoredUnits += reservation.getQuantity();
+            productsTouched.add(reservation.getProductId());
+        }
+        return restoredUnits;
+    }
+
+    public boolean hasUnrestoredReservations(Long tenantId, Order order) {
+        return reservations.findForUpdate(tenantId, order.getId()).stream()
+                .anyMatch(r -> !"RESTORED".equals(r.getStatus()));
+    }
+
+    /**
+     * Distinguishes a warehouse-tracked order from legacy orders created before reservations existed.
+     * A zero restore count is not enough: the rows may already be RESTORED, and treating that as a
+     * legacy order would add the same units a second time.
+     */
+    public boolean hasReservations(Long tenantId, Long orderId) {
+        return reservations.existsByTenantIdAndOrderId(tenantId, orderId);
+    }
+
     public void restore(Long tenantId, Order order) {
         List<OrderInventoryReservation> locked = reservations.findForUpdate(tenantId, order.getId());
         for (OrderInventoryReservation reservation : locked) {

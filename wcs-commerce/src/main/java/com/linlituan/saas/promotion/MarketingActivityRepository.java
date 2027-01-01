@@ -15,4 +15,8 @@ public interface MarketingActivityRepository extends JpaRepository<MarketingActi
     Optional<MarketingActivity> findByIdAndTenantId(Long id, Long tenantId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MarketingActivity> findByIdAndTenantIdAndEnabledTrue(Long id, Long tenantId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select a from MarketingActivity a where a.id = :id and a.tenantId = :tenantId")
+    Optional<MarketingActivity> findByIdAndTenantIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id,
+                                                             @org.springframework.data.repository.query.Param("tenantId") Long tenantId);
 }

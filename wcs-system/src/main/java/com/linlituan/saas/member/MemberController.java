@@ -62,12 +62,20 @@ public class MemberController {
     }
 
     private MemberView toView(Member member) {
-        return new MemberView(member.getId(), member.getNickname(), member.getPhone(),
-                member.getPoints(), member.getTotalSpentCent(), member.getOrderCount(), member.getCreatedAt());
+        return new MemberView(member.getId(), member.getNickname(), maskPhone(member.getPhone()),
+                member.getPoints(), member.getTotalSpentCent(), member.getOrderCount(), member.getCreatedAt(),
+                member.getClosedAt() != null);
+    }
+
+    private String maskPhone(String value) {
+        if (value == null || value.isBlank()) return "";
+        String digits = value.trim();
+        if (digits.length() < 7) return "***";
+        return digits.substring(0, 3) + "****" + digits.substring(digits.length() - 4);
     }
 
     public record MemberView(Long id, String nickname, String phone, Long points,
-                             Long totalSpentCent, Integer orderCount, Instant createdAt) {
+                             Long totalSpentCent, Integer orderCount, Instant createdAt, boolean closed) {
     }
 }
 

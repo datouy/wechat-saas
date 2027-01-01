@@ -1,6 +1,7 @@
 package com.linlituan.saas.order;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -12,6 +13,7 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.Filter;
 import com.linlituan.saas.tenant.TenantScoped;
+import com.linlituan.saas.security.SensitiveStringConverter;
 
 import java.time.Instant;
 
@@ -56,7 +58,8 @@ public class Order implements TenantScoped {
     private Instant pickupVerifiedAt;
     private Long pickupVerifiedBy;
 
-    @Column(length = 200)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(length = 1024)
     private String remark;
 
     @Column(name = "delivered_at")
@@ -106,11 +109,14 @@ public class Order implements TenantScoped {
     private String pickupPointName;
     @Column(length = 255)
     private String pickupAddress;
-    @Column(length = 80)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(length = 160)
     private String receiverName;
-    @Column(length = 32)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(length = 128)
     private String receiverPhone;
-    @Column(length = 255)
+    @Convert(converter = SensitiveStringConverter.class)
+    @Column(length = 1024)
     private String deliveryAddress;
     private Long leaderId;
 

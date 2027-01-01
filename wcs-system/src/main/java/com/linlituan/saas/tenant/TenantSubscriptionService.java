@@ -1,6 +1,7 @@
 package com.linlituan.saas.tenant;
 
 import com.linlituan.saas.common.ApiException;
+import com.linlituan.saas.audit.AuditService;
 import com.linlituan.saas.security.AccessStateCache;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -12,6 +13,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,15 +25,17 @@ public class TenantSubscriptionService {
     private final TenantSubscriptionInvoiceRepository invoices;
     private final ServicePlanService planService;
     private final AccessStateCache accessCache;
+    private final AuditService audit;
 
     public TenantSubscriptionService(TenantRepository tenants, TenantSubscriptionRepository subscriptions,
                                      TenantSubscriptionInvoiceRepository invoices, ServicePlanService planService,
-                                     AccessStateCache accessCache) {
+                                     AccessStateCache accessCache, AuditService audit) {
         this.tenants = tenants;
         this.subscriptions = subscriptions;
         this.invoices = invoices;
         this.planService = planService;
         this.accessCache = accessCache;
+        this.audit = audit;
     }
 
     @Transactional
@@ -120,6 +124,13 @@ public class TenantSubscriptionService {
         if (!"ISSUED".equals(invoice.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "INVOICE_STATE", "当前账单不能确认收款");
         }
+        String paymentChannel = request == null || request.paymentChannel() == null ? ""
+                : request.paymentChannel().trim().toUpperCase(java.util.Locale.ROOT);
+        String paymentReference = trim(request == null ? null : request.paymentReference(), 120);
+        if (paymentChannel.isBlank() || paymentReference == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PAYMENT_REFERENCE",
+                    "请填写收款渠道和交易流水号，线下收款也必须有可追溯凭证");
+        }
         ServicePlan plan = planService.requireActive(invoice.getPlanCode());
         Instant now = Instant.now();
         Instant base = subscription.getCurrentPeriodEnd() != null && subscription.getCurrentPeriodEnd().isAfter(now)
@@ -129,6 +140,8 @@ public class TenantSubscriptionService {
         invoice.setCoverageEnd(end);
         invoice.setStatus("PAID");
         invoice.setPaidAt(now);
+        invoice.setPaymentChannel(paymentChannel);
+        invoice.setPaymentReference(paymentReference);
         invoice.setDownloadUrl(trim(request == null ? null : request.downloadUrl(), 500));
         subscription.setPlanCode(plan.getCode());
         subscription.setStatus("ACTIVE");
@@ -142,7 +155,11 @@ public class TenantSubscriptionService {
         tenants.save(tenant);
         subscriptions.save(subscription);
         accessCache.evictTenant(tenantId);
-        return InvoiceView.from(invoices.save(invoice));
+        InvoiceView saved = InvoiceView.from(invoices.save(invoice));
+        audit.recordAsSystem(tenantId, "subscription.invoice.paid", "tenant-subscription-invoice", String.valueOf(invoiceId),
+                Map.of("tenantId", tenantId, "amountCent", invoice.getAmountCent(),
+                        "paymentChannel", paymentChannel, "paymentReference", paymentReference));
+        return saved;
     }
 
     @Transactional
@@ -151,7 +168,10 @@ public class TenantSubscriptionService {
         TenantSubscription subscription = subscriptions.findByTenantIdForUpdate(tenantId)
                 .orElseGet(() -> ensureSubscription(tenant));
         subscription.setAutoRenew(enabled);
-        return View.from(subscriptions.save(subscription), planService.ensureForTenant(tenant));
+        TenantSubscription saved = subscriptions.save(subscription);
+        audit.recordAsSystem(tenantId, "subscription.auto-billing", "tenant-subscription", String.valueOf(tenantId),
+                Map.of("enabled", enabled));
+        return View.from(saved, planService.ensureForTenant(tenant));
     }
 
     @Transactional
@@ -266,7 +286,11 @@ public class TenantSubscriptionService {
     }
 
     public record IssueInvoiceRequest(Integer billingCycles, String invoiceTitle, String taxNo, String email) { }
-    public record InvoicePaymentRequest(String downloadUrl) { }
+    public record InvoicePaymentRequest(String downloadUrl, String paymentChannel, String paymentReference) {
+        public InvoicePaymentRequest(String downloadUrl) {
+            this(downloadUrl, "LEGACY_MANUAL", "legacy-" + java.util.UUID.randomUUID());
+        }
+    }
     public record AuditResult(int changed) { }
     public record View(Long tenantId, String planCode, String planName, String status,
                        Instant currentPeriodStart, Instant currentPeriodEnd, Instant trialEndsAt,
@@ -284,12 +308,14 @@ public class TenantSubscriptionService {
     }
     public record InvoiceView(Long id, String invoiceNo, String planCode, Long amountCent, Integer billingCycles,
                               Instant coverageStart, Instant coverageEnd, String status, String invoiceTitle,
-                              String taxNo, String email, String downloadUrl, Instant issuedAt, Instant paidAt) {
+                              String taxNo, String email, String downloadUrl, String paymentChannel,
+                              String paymentReference, Instant issuedAt, Instant paidAt) {
         static InvoiceView from(TenantSubscriptionInvoice invoice) {
             return new InvoiceView(invoice.getId(), invoice.getInvoiceNo(), invoice.getPlanCode(),
                     invoice.getAmountCent(), invoice.getBillingCycles(), invoice.getCoverageStart(),
                     invoice.getCoverageEnd(), invoice.getStatus(), invoice.getInvoiceTitle(), invoice.getTaxNo(),
-                    invoice.getEmail(), invoice.getDownloadUrl(), invoice.getIssuedAt(), invoice.getPaidAt());
+                    invoice.getEmail(), invoice.getDownloadUrl(), invoice.getPaymentChannel(),
+                    invoice.getPaymentReference(), invoice.getIssuedAt(), invoice.getPaidAt());
         }
     }
 }

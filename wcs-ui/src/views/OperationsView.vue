@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
@@ -14,9 +14,14 @@ const loading = ref(true)
 const auth = useAuthStore()
 const route = useRoute()
 const canIssueInvoices = computed(() => auth.user?.role === 'OWNER')
+const canManageFulfillment = computed(() => auth.user?.role === 'OWNER' || auth.user?.role === 'MANAGER')
 const error = ref('')
 const requestedTab = String(route.query.tab || '')
-const activeTab = ref(['shipping', 'fulfillment', 'after-sales', 'reviews', 'service', 'invoices'].includes(requestedTab) ? requestedTab : 'shipping')
+const VALID_TABS = ['shipping', 'pickup', 'fulfillment', 'after-sales', 'reviews', 'service', 'invoices']
+const activeTab = ref(VALID_TABS.includes(requestedTab) ? requestedTab : 'shipping')
+watch(() => route.query.tab, tab => {
+  if (tab && VALID_TABS.includes(String(tab))) activeTab.value = String(tab)
+})
 const shippingTemplates = ref<ShippingTemplateRow[]>([])
 const orders = ref<OrderPageRow[]>([])
 const afterSales = ref<AfterSaleAdminRow[]>([])
@@ -33,9 +38,66 @@ const shippingForm = reactive({
   defaultFeeYuan: 0,
   freeThresholdYuan: 0,
   enabled: true,
-  isDefault: false,
-  zonesText: '[]'
+  isDefault: false
 })
+interface ZoneRow { provincePattern: string; cityPattern: string; feeYuan: number; freeThresholdYuan: number | null }
+const zoneRows = ref<ZoneRow[]>([])
+const shippingSaving = ref(false)
+
+const pickupPoints = ref<Record<string, any>[]>([])
+const communities = ref<Record<string, any>[]>([])
+const pickupSaving = ref(false)
+const pointDialog = ref(false)
+const pointForm = reactive({ id: null as number | null, communityId: null as number | null, name: '', address: '', contactName: '', contactPhone: '', enabled: true, newCommunityName: '', newCommunityAddress: '' })
+
+async function loadPickupData() {
+  const [points, comms] = await Promise.all([api.pickupPoints(true), api.communities()])
+  pickupPoints.value = points
+  communities.value = comms
+}
+
+function openPointDialog(row?: Record<string, any>) {
+  pointForm.id = row ? Number(row.id) : null
+  pointForm.communityId = row ? Number(row.communityId) : (communities.value[0] ? Number(communities.value[0].id) : null)
+  pointForm.name = row ? String(row.name || '') : ''
+  pointForm.address = row ? String(row.address || '') : ''
+  pointForm.contactName = row ? String(row.contactName || '') : ''
+  pointForm.contactPhone = row ? String(row.contactPhone || '') : ''
+  pointForm.enabled = row ? Boolean(row.enabled) : true
+  pointForm.newCommunityName = ''
+  pointForm.newCommunityAddress = ''
+  pointDialog.value = true
+}
+
+async function savePoint() {
+  if (!pointForm.name.trim() || !pointForm.address.trim()) {
+    ElMessage.warning('请填写自提点名称和详细地址')
+    return
+  }
+  pickupSaving.value = true
+  try {
+    let communityId = pointForm.communityId
+    if (!communityId && pointForm.newCommunityName.trim()) {
+      const created = await api.createCommunity({ name: pointForm.newCommunityName.trim(), address: pointForm.newCommunityAddress.trim() || pointForm.address.trim(), contactName: pointForm.contactName, contactPhone: pointForm.contactPhone, enabled: true })
+      communityId = Number(created.id)
+    }
+    if (!communityId) {
+      ElMessage.warning('请选择所属小区/社区，或在下方填写新社区名称')
+      pickupSaving.value = false
+      return
+    }
+    const payload = { communityId, name: pointForm.name.trim(), address: pointForm.address.trim(), contactName: pointForm.contactName, contactPhone: pointForm.contactPhone, enabled: pointForm.enabled }
+    if (pointForm.id) await api.updatePickupPoint(pointForm.id, payload)
+    else await api.createPickupPoint(payload)
+    pointDialog.value = false
+    await loadPickupData()
+    ElMessage.success('自提点已保存，顾客在小程序下单时即可选择')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '保存自提点失败')
+  } finally {
+    pickupSaving.value = false
+  }
+}
 
 const pickupForm = reactive({ orderId: '', code: '' })
 const pickupCodeOnly = ref('')
@@ -66,7 +128,9 @@ async function loadAll() {
   error.value = ''
   const results = await Promise.allSettled([
     api.shippingTemplates(), api.orders({ page: 1, size: 100 }), api.afterSales(),
-    api.reviews(), api.serviceConversations(), api.invoices()
+    api.reviews(), api.serviceConversations(), api.invoices(),
+    canManageFulfillment.value ? api.pickupPoints(true) : Promise.resolve([]),
+    canManageFulfillment.value ? api.communities() : Promise.resolve([])
   ])
   if (results[0].status === 'fulfilled') shippingTemplates.value = results[0].value
   if (results[1].status === 'fulfilled') orders.value = results[1].value.content
@@ -74,6 +138,8 @@ async function loadAll() {
   if (results[3].status === 'fulfilled') reviews.value = results[3].value
   if (results[4].status === 'fulfilled') conversations.value = results[4].value
   if (results[5].status === 'fulfilled') invoices.value = results[5].value
+  if (results[6].status === 'fulfilled') pickupPoints.value = results[6].value
+  if (results[7].status === 'fulfilled') communities.value = results[7].value
   if (results.some(item => item.status === 'rejected')) {
     error.value = '部分模块加载失败，请刷新重试。'
   }
@@ -90,7 +156,12 @@ function openShipping(row?: ShippingTemplateRow) {
   shippingForm.freeThresholdYuan = Number(row?.freeThresholdCent || 0) / 100
   shippingForm.enabled = row?.enabled ?? true
   shippingForm.isDefault = row?.isDefault ?? shippingTemplates.value.length === 0
-  shippingForm.zonesText = JSON.stringify(row?.zones || [], null, 2)
+  zoneRows.value = (row?.zones || []).map(z => ({
+    provincePattern: z.provincePattern || '',
+    cityPattern: z.cityPattern || '',
+    feeYuan: Number(z.feeCent || 0) / 100,
+    freeThresholdYuan: z.freeThresholdCent ? Number(z.freeThresholdCent) / 100 : null
+  }))
   shippingDialog.value = true
 }
 
@@ -99,14 +170,14 @@ async function saveShipping() {
     ElMessage.warning('请输入模板名称')
     return
   }
-  let zones: unknown
-  try {
-    zones = JSON.parse(shippingForm.zonesText || '[]')
-    if (!Array.isArray(zones)) throw new Error('not array')
-  } catch {
-    ElMessage.warning('区域配置必须是 JSON 数组')
-    return
-  }
+  const zones = zoneRows.value
+    .filter(z => z.provincePattern.trim() || z.cityPattern.trim() || z.feeYuan > 0)
+    .map(z => ({
+      provincePattern: z.provincePattern.trim(),
+      cityPattern: z.cityPattern.trim(),
+      feeCent: Math.round(Number(z.feeYuan || 0) * 100),
+      freeThresholdCent: z.freeThresholdYuan && z.freeThresholdYuan > 0 ? Math.round(z.freeThresholdYuan * 100) : null
+    }))
   const payload = {
     name: shippingForm.name,
     defaultFeeCent: Math.round(shippingForm.defaultFeeYuan * 100),
@@ -115,6 +186,7 @@ async function saveShipping() {
     isDefault: shippingForm.isDefault,
     zones
   }
+  shippingSaving.value = true
   try {
     if (shippingForm.id) await api.updateShippingTemplate(shippingForm.id, payload)
     else await api.createShippingTemplate(payload)
@@ -123,6 +195,8 @@ async function saveShipping() {
     ElMessage.success('运费模板已保存')
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '保存失败')
+  } finally {
+    shippingSaving.value = false
   }
 }
 
@@ -237,9 +311,23 @@ async function handleAfterSale(row: AfterSaleAdminRow, approved: boolean) {
       inputValue: approved ? '审核通过' : '',
       inputPlaceholder: '处理说明'
     })
-    await api.handleAfterSale(row.id, approved, prompt.value || '')
+    let restoreStock: boolean | undefined
+    if (approved && (row.type === 'REFUND' || row.type === 'RETURN_REFUND')) {
+      const choice = await ElMessageBox.confirm(
+        row.type === 'RETURN_REFUND'
+          ? '退货退款完成后，是否需要将退回商品加回可售库存？（已损坏报废的商品请点“不回补”）'
+          : '这属于“仅退款”（商品不退回）。是否需要把商品加回可售库存？坏果烂菜请勿回补。',
+        '确认库存处理', { confirmButtonText: '商品完好，回补库存', cancelButtonText: '不回补（不退货/已损坏）', distinguishCancelAndClose: true, type: 'info' }
+      ).then(() => true).catch(action => action === 'cancel' ? false : null)
+      if (choice === null) return
+      restoreStock = choice
+    }
+    const result = await api.handleAfterSale(row.id, approved, prompt.value || '', restoreStock)
     afterSales.value = await api.afterSales() as unknown as AfterSaleAdminRow[]
-    ElMessage.success('售后状态已更新')
+    if (!approved) ElMessage.success('已拒绝该售后申请')
+    else if (result.status === 'REFUNDED') ElMessage.success('退款已到账')
+    else if (result.status === 'REFUND_FAILED') ElMessage.error('退款被渠道拒绝，可在列表点击“重试退款”并查看原因')
+    else ElMessage.success('售后已处理，退款状态见列表')
   } catch (err) {
     if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '处理失败')
   }
@@ -248,11 +336,24 @@ async function handleAfterSale(row: AfterSaleAdminRow, approved: boolean) {
 async function receiveReturn(row: AfterSaleAdminRow) {
   try {
     const prompt = await ElMessageBox.prompt('确认收到退货并退款，填写验收备注', '确认退货', { inputValue: '退货验收通过' })
-    await api.receiveAfterSaleReturn(row.id, prompt.value || '')
+    await api.receiveAfterSaleReturn(row.id, prompt.value || '', true)
     afterSales.value = await api.afterSales() as unknown as AfterSaleAdminRow[]
-    ElMessage.success('已确认收货并发起退款')
+    ElMessage.success('已确认收货，退款结果请查看列表状态')
   } catch (err) {
     if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '操作失败')
+  }
+}
+
+async function retryAfterSaleRefund(row: AfterSaleAdminRow) {
+  try {
+    await ElMessageBox.confirm('将沿用原退款单号重新提交微信（微信自动防重复扣款）。确认重试？', '重试退款', { type: 'warning' })
+    const result = await api.retryAfterSaleRefund(row.id)
+    afterSales.value = await api.afterSales() as unknown as AfterSaleAdminRow[]
+    if (result.status === 'REFUNDED') ElMessage.success('退款已成功到账')
+    else if (result.status === 'REFUND_FAILED') ElMessage.error('退款仍被拒绝：' + (result.refundError || '请检查微信商户号余额或配置'))
+    else ElMessage.success('退款已提交，正在等待微信处理')
+  } catch (err) {
+    if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '重试失败')
   }
 }
 
@@ -265,6 +366,17 @@ async function shipExchange(row: AfterSaleAdminRow) {
     ElMessage.success('换货商品已寄出')
   } catch (err) {
     if (err !== 'cancel') ElMessage.error(err instanceof Error ? err.message : '操作失败')
+  }
+}
+
+async function openEvidence(assetId: number) {
+  try {
+    const blob = await api.privateAssetBlob(assetId)
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener,noreferrer')
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '凭证加载失败')
   }
 }
 
@@ -308,6 +420,24 @@ async function sendServiceReply() {
   }
 }
 
+async function claimConversation() {
+  if (!selectedConversation.value) return
+  try {
+    await api.claimServiceConversation(selectedConversation.value.id)
+    await refreshService()
+    ElMessage.success('已由你接待该会话')
+  } catch (err) { ElMessage.error(err instanceof Error ? err.message : '接待失败') }
+}
+
+async function closeConversation() {
+  if (!selectedConversation.value) return
+  try {
+    await api.closeServiceConversation(selectedConversation.value.id)
+    await refreshService()
+    ElMessage.success('会话已关闭，会员再次来信时会自动重新打开')
+  } catch (err) { ElMessage.error(err instanceof Error ? err.message : '关闭失败') }
+}
+
 function openInvoice(row: InvoiceRow) {
   invoiceTarget.value = row
   invoiceForm.invoiceNo = row.invoiceNo || ''
@@ -343,6 +473,21 @@ onMounted(loadAll)
 
     <section class="glass-card operations-card">
       <el-tabs v-model="activeTab">
+        <el-tab-pane label="自提点设置" name="pickup">
+          <div class="tab-head">
+            <div><strong>社区自提点</strong><p>顾客在小程序选“社区自提”时看到的就是这里启用的自提点。没有自提点时，顾客无法提交自提订单。</p></div>
+            <button v-if="canManageFulfillment" class="button primary" type="button" @click="openPointDialog()">新增自提点</button>
+          </div>
+          <el-table :data="pickupPoints" class="glass-table" empty-text="还没有自提点，点击右上角“新增自提点”30 秒建好">
+            <el-table-column prop="communityName" label="所属社区" min-width="140" />
+            <el-table-column prop="name" label="自提点名称" min-width="150" />
+            <el-table-column prop="address" label="详细地址" min-width="220" />
+            <el-table-column label="联系人" min-width="140"><template #default="{ row }">{{ row.contactName || '-' }} {{ row.contactPhone || '' }}</template></el-table-column>
+            <el-table-column label="顾客可见" width="100"><template #default="{ row }">{{ row.enabled ? '启用中' : '已停用' }}</template></el-table-column>
+            <el-table-column v-if="canManageFulfillment" label="操作" width="90"><template #default="{ row }"><button class="text-link" type="button" @click="openPointDialog(row)">编辑</button></template></el-table-column>
+          </el-table>
+        </el-tab-pane>
+
         <el-tab-pane label="运费模板" name="shipping">
           <div class="tab-head"><div><strong>配送计费</strong><p>默认模板用于送货上门，区域可按省/市覆盖价格。</p></div><button class="button primary" type="button" @click="openShipping()">新建模板</button></div>
           <el-table :data="shippingTemplates" class="glass-table" empty-text="暂无运费模板">
@@ -371,13 +516,27 @@ onMounted(loadAll)
 
         <el-tab-pane label="售后" name="after-sales">
           <el-table :data="afterSales" class="glass-table" empty-text="暂无售后申请" max-height="520">
-            <el-table-column label="订单/会员" min-width="130"><template #default="{ row }">#{{ row.orderId }} · 会员 {{ row.memberId }}</template></el-table-column>
+            <el-table-column label="会员/订单" min-width="180"><template #default="{ row }"><strong>{{ row.memberName || '未命名会员' }}</strong><br /><small>{{ row.orderNo || '订单 #' + row.orderId }}</small></template></el-table-column>
             <el-table-column label="类型" width="115"><template #default="{ row }">{{ label('afterSaleType', row.type) }}</template></el-table-column>
             <el-table-column prop="reason" label="原因" min-width="180" show-overflow-tooltip />
             <el-table-column label="金额" width="100"><template #default="{ row }">{{ money(row.desiredAmountCent) }}</template></el-table-column>
             <el-table-column label="时效" width="150"><template #default="{ row }"><span :class="{ danger: row.overdue }">{{ row.overdue ? '已超时' : time(row.slaDeadline) }}</span></template></el-table-column>
-            <el-table-column label="状态" width="115"><template #default="{ row }"><span class="status-pill">{{ label('afterSaleStatus', row.status) }}</span></template></el-table-column>
-            <el-table-column label="操作" width="220"><template #default="{ row }"><button v-if="row.status === 'PENDING'" class="text-link" type="button" @click="handleAfterSale(row, true)">通过</button><button v-if="row.status === 'PENDING'" class="text-link danger" type="button" @click="handleAfterSale(row, false)">拒绝</button><button v-if="row.status === 'RETURNING'" class="text-link" type="button" @click="receiveReturn(row)">确认收货</button><button v-if="row.status === 'WAIT_EXCHANGE'" class="text-link" type="button" @click="shipExchange(row)">寄出换货</button></template></el-table-column>
+            <el-table-column label="状态与退款结果" min-width="210">
+              <template #default="{ row }">
+                <span class="status-pill" :class="{ danger: row.status === 'REFUND_FAILED' || row.overdue }">{{ label('afterSaleStatus', row.status) }}</span>
+                <div v-if="row.refundError && row.status === 'REFUND_FAILED'" class="error-reason">{{ row.refundError }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="凭证" width="120"><template #default="{ row }"><button v-for="assetId in row.evidenceAssetIds || []" :key="assetId" class="text-link" type="button" @click="openEvidence(assetId)">图片 {{ assetId }}</button><span v-if="!row.evidenceAssetIds?.length" class="muted-copy">无</span></template></el-table-column>
+            <el-table-column label="操作" width="230">
+              <template #default="{ row }">
+                <button v-if="row.status === 'PENDING'" class="text-link" type="button" @click="handleAfterSale(row, true)">同意并退款</button>
+                <button v-if="row.status === 'PENDING'" class="text-link danger" type="button" @click="handleAfterSale(row, false)">拒绝</button>
+                <button v-if="row.status === 'REFUND_FAILED' || (row.status === 'APPROVED' && row.type === 'REFUND')" class="text-link" type="button" @click="retryAfterSaleRefund(row)">重试退款</button>
+                <button v-if="row.status === 'RETURNING'" class="text-link" type="button" @click="receiveReturn(row)">确认收货退款</button>
+                <button v-if="row.status === 'WAIT_EXCHANGE'" class="text-link" type="button" @click="shipExchange(row)">寄出换货</button>
+              </template>
+            </el-table-column>
           </el-table>
         </el-tab-pane>
 
@@ -399,6 +558,7 @@ onMounted(loadAll)
             </div>
             <div class="chat-panel">
               <template v-if="selectedConversation">
+                <div class="chat-toolbar"><span>{{ selectedConversation.status === 'CLOSED' ? '已关闭' : selectedConversation.assignedUserId ? '处理中' : '待接待' }}</span><button class="text-link" type="button" @click="claimConversation">我来接待</button><button v-if="selectedConversation.status !== 'CLOSED'" class="text-link danger" type="button" @click="closeConversation">关闭会话</button></div>
                 <div class="chat-messages"><div v-for="message in selectedConversation.messages" :key="message.id" :class="['bubble', message.senderType === 'ADMIN' ? 'mine' : '']">{{ message.content }}<small>{{ time(message.createdAt) }}</small></div><p v-if="!selectedConversation.messages.length" class="muted-copy">尚无消息</p></div>
                 <div class="chat-input"><el-input v-model="serviceReply" type="textarea" :rows="2" maxlength="2000" placeholder="回复会员…" @keyup.ctrl.enter="sendServiceReply" /><button class="button primary" type="button" @click="sendServiceReply">发送</button></div>
               </template>
@@ -425,12 +585,45 @@ onMounted(loadAll)
         <el-form-item label="模板名称"><el-input v-model="shippingForm.name" maxlength="80" /></el-form-item>
         <el-form-item label="默认运费（元）"><el-input-number v-model="shippingForm.defaultFeeYuan" :min="0" :precision="2" /></el-form-item>
         <el-form-item label="包邮门槛（元，0 为不包邮）"><el-input-number v-model="shippingForm.freeThresholdYuan" :min="0" :precision="2" /></el-form-item>
-        <el-form-item label="区域配置 JSON"><el-input v-model="shippingForm.zonesText" type="textarea" :rows="9" /></el-form-item>
         <el-form-item label="启用"><el-switch v-model="shippingForm.enabled" /></el-form-item>
         <el-form-item label="设为默认"><el-switch v-model="shippingForm.isDefault" /></el-form-item>
       </el-form>
-      <p class="muted-copy">区域示例：<code>[{"provincePattern":"浙江","cityPattern":"","feeCent":800,"freeThresholdCent":9900}]</code></p>
-      <template #footer><button class="button" type="button" @click="shippingDialog = false">取消</button><button class="button primary" type="button" @click="saveShipping">保存模板</button></template>
+      <div class="zone-editor">
+        <div class="zone-head">
+          <strong>指定区域运费（可选）</strong>
+          <button type="button" class="button small" @click="zoneRows.push({ provincePattern: '', cityPattern: '', feeYuan: shippingForm.defaultFeeYuan, freeThresholdYuan: null })">+ 添加一行区域</button>
+        </div>
+        <p class="muted-copy">例如省份填“浙江”、城市留空表示整个浙江省；城市填“杭州”则优先匹配杭州市。</p>
+        <div v-for="(row, idx) in zoneRows" :key="idx" class="zone-row">
+          <el-input v-model="row.provincePattern" placeholder="省份（如 浙江）" />
+          <el-input v-model="row.cityPattern" placeholder="城市（可留空）" />
+          <el-input-number v-model="row.feeYuan" :min="0" :precision="2" placeholder="运费元" />
+          <el-input-number v-model="row.freeThresholdYuan" :min="0" :precision="2" placeholder="包邮门槛(元)" />
+          <button type="button" class="text-link danger" @click="zoneRows.splice(idx, 1)">删除</button>
+        </div>
+      </div>
+      <template #footer><button class="button" type="button" @click="shippingDialog = false">取消</button><button class="button primary" type="button" :disabled="shippingSaving" @click="saveShipping">{{ shippingSaving ? '保存中…' : '保存模板' }}</button></template>
+    </el-dialog>
+
+    <el-dialog v-model="pointDialog" :title="pointForm.id ? '编辑自提点' : '快速新增自提点'" width="520px">
+      <el-form label-position="top">
+        <el-form-item label="所属小区 / 社区">
+          <el-select v-model="pointForm.communityId" filterable style="width:100%" placeholder="选择已有社区，或留空在下方新建">
+            <el-option v-for="c in communities" :key="c.id" :label="c.name" :value="c.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="!pointForm.communityId" label="新社区名称（还没建过社区时直接填这里）">
+          <el-input v-model="pointForm.newCommunityName" placeholder="例如：幸福里小区" maxlength="80" />
+        </el-form-item>
+        <el-form-item label="自提点名称"><el-input v-model="pointForm.name" placeholder="例如：南门便利店 / 3栋物业中心" maxlength="80" /></el-form-item>
+        <el-form-item label="自提点详细地址（顾客取货时照着找）"><el-input v-model="pointForm.address" placeholder="例如：幸福里南门西侧 20 米红色招牌便利店" maxlength="255" /></el-form-item>
+        <div class="dialog-grid">
+          <el-form-item label="自提联系人"><el-input v-model="pointForm.contactName" placeholder="团长/店员姓名" maxlength="80" /></el-form-item>
+          <el-form-item label="联系电话"><el-input v-model="pointForm.contactPhone" placeholder="方便顾客联系的电话" maxlength="32" /></el-form-item>
+        </div>
+        <el-form-item label="立即开放给顾客"><el-switch v-model="pointForm.enabled" active-text="启用中（小程序立即可选）" /></el-form-item>
+      </el-form>
+      <template #footer><button class="button" type="button" @click="pointDialog = false">取消</button><button class="button primary" type="button" :disabled="pickupSaving" @click="savePoint">{{ pickupSaving ? '保存中…' : '保存自提点' }}</button></template>
     </el-dialog>
 
     <el-dialog v-model="logisticsDialog" title="物流轨迹" width="600px">
@@ -460,6 +653,11 @@ onMounted(loadAll)
 
 <style scoped>
 .operations-card { padding: 20px 24px; }
+.zone-editor { margin-top: 6px; }
+.zone-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.zone-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1.3fr auto; gap: 8px; align-items: center; margin-top: 8px; }
+.error-reason { margin-top: 4px; color: #b33d2e; font-size: 11px; line-height: 1.5; max-width: 200px; }
+.status-pill.danger { color: #b33d2e; background: rgba(196,91,60,.14); }
 .tab-head { margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .tab-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 .split-grid { margin-bottom: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -472,6 +670,7 @@ onMounted(loadAll)
 .conversation-row { padding: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 0; border-radius: 12px; background: transparent; text-align: left; }
 .conversation-row.active { background: rgba(196,91,60,.12); color: var(--accent); }
 .conversation-row small { color: var(--muted); font-size: 9px; }
+.chat-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 12px; border-bottom: 1px solid rgba(124,85,62,.12); color: var(--muted); font-size: 12px; }.chat-toolbar span { margin-right: auto; }
 .chat-panel { min-width: 0; padding: 16px; display: flex; flex-direction: column; border: 1px solid rgba(255,255,255,.45); border-radius: 18px; background: rgba(255,255,255,.24); }
 .chat-messages { height: 330px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .bubble { max-width: 78%; padding: 10px 12px; align-self: flex-start; border-radius: 4px 14px 14px 14px; background: rgba(255,255,255,.64); font-size: 13px; line-height: 1.6; }

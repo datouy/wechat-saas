@@ -39,18 +39,14 @@ public class WechatPaymentController {
     }
 
     @PostMapping("/pay/notify")
-    public Map<String, String> notify(@RequestHeader HttpHeaders headers,
-                                      @RequestBody(required = false) String rawBody) {
+    public org.springframework.http.ResponseEntity<Map<String, String>> notify(@RequestHeader HttpHeaders headers,
+                                                                              @RequestBody(required = false) String rawBody) {
         try {
-            if (environment.getProperty("app.wechat.mock", Boolean.class, true)
-                    || !environment.getProperty("app.wechat.real-payment-enabled", Boolean.class, false)) {
-                return Map.of("code", "SUCCESS", "message", "真实支付未启用，已忽略回调");
-            }
             WechatPaymentApi.VerifiedNotification notification =
                     payments.verifyNotify(headers, rawBody == null ? "" : rawBody);
             JsonNode payload = notification.payload();
             if (!"SUCCESS".equals(payload.path("trade_state").asText())) {
-                return Map.of("code", "SUCCESS", "message", "忽略非成功状态");
+                return org.springframework.http.ResponseEntity.ok(Map.of("code", "SUCCESS", "message", "忽略非成功状态"));
             }
             String orderNo = payload.path("out_trade_no").asText();
             long amount = payload.path("amount").path("total").asLong(-1);
@@ -66,19 +62,27 @@ public class WechatPaymentController {
             } else if (order.getPaidAt() == null) {
                 throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "订单状态不允许支付");
             }
-            return Map.of("code", "SUCCESS", "message", "成功");
+            return org.springframework.http.ResponseEntity.ok(Map.of("code", "SUCCESS", "message", "成功"));
+        } catch (ApiException ex) {
+            log.warn("WeChat payment notification rejected ({}): {}", ex.getCode(), ex.getMessage());
+            org.springframework.http.HttpStatus status = ex.getCode() != null && ex.getCode().startsWith("PAY_SIGNATURE")
+                    || ex.getCode() != null && ex.getCode().equals("PAY_CERT")
+                    ? HttpStatus.BAD_REQUEST : HttpStatus.INTERNAL_SERVER_ERROR;
+            return org.springframework.http.ResponseEntity.status(status)
+                    .body(Map.of("code", "FAIL", "message", "支付回调处理失败"));
         } catch (Exception ex) {
             log.warn("WeChat payment notification rejected: {}", ex.getMessage());
-            throw new ApiException(HttpStatus.BAD_REQUEST, "PAY_NOTIFY", "支付回调处理失败");
+            return org.springframework.http.ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("code", "FAIL", "message", "支付回调处理异常，请稍后重试"));
         }
     }
 
     @PostMapping("/refund/notify")
-    public Map<String, String> refundNotify(@RequestHeader HttpHeaders headers,
-                                            @RequestBody(required = false) String rawBody) {
+    public org.springframework.http.ResponseEntity<Map<String, String>> refundNotify(@RequestHeader HttpHeaders headers,
+                                                                                    @RequestBody(required = false) String rawBody) {
         try {
             if (!environment.getProperty("app.wechat.real-payment-enabled", Boolean.class, false)) {
-                return Map.of("code", "SUCCESS", "message", "真实支付未启用，已忽略回调");
+                return org.springframework.http.ResponseEntity.ok(Map.of("code", "SUCCESS", "message", "真实支付未启用，已忽略回调"));
             }
             WechatPaymentApi.VerifiedNotification notification =
                     payments.verifyNotify(headers, rawBody == null ? "" : rawBody);
@@ -99,13 +103,14 @@ public class WechatPaymentController {
             }
             boolean success = "SUCCESS".equals(status);
             if (!success && !"CLOSED".equals(status) && !"ABNORMAL".equals(status)) {
-                return Map.of("code", "SUCCESS", "message", "退款处理中");
+                return org.springframework.http.ResponseEntity.ok(Map.of("code", "SUCCESS", "message", "退款处理中"));
             }
             orderService.confirmRefund(refund.getTenantId(), refundNo, success);
-            return Map.of("code", "SUCCESS", "message", "成功");
+            return org.springframework.http.ResponseEntity.ok(Map.of("code", "SUCCESS", "message", "成功"));
         } catch (Exception ex) {
             log.warn("WeChat refund notification rejected: {}", ex.getMessage());
-            throw new ApiException(HttpStatus.BAD_REQUEST, "REFUND_NOTIFY", "退款回调处理失败");
+            return org.springframework.http.ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("code", "FAIL", "message", "退款回调处理异常，请稍后重试"));
         }
     }
 }

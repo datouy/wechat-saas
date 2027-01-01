@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 public class SecretCipherService {
     private static final String LEGACY_PREFIX = "enc:v1:";
     private static final String VERSIONED_PREFIX = "enc:v2:";
+    private static final String SENSITIVE_PREFIX = "pii:v1:";
     private static final Pattern KEY_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
@@ -48,6 +49,7 @@ public class SecretCipherService {
         }
         this.keys = Map.copyOf(ring);
         this.activeKeyId = requestedActive;
+        SensitiveFieldCipher.configure(this);
     }
 
     public String activeKeyId() { return activeKeyId; }
@@ -98,6 +100,39 @@ public class SecretCipherService {
 
     public String rewrap(String ciphertext) {
         return needsRewrap(ciphertext) ? encrypt(decrypt(ciphertext)) : ciphertext;
+    }
+
+    public String encryptSensitive(String plaintext) {
+        if (plaintext == null || plaintext.isBlank()) return plaintext;
+        try {
+            byte[] iv = new byte[IV_BYTES];
+            random.nextBytes(iv);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, keys.get(activeKeyId), new GCMParameterSpec(TAG_BITS, iv));
+            byte[] encrypted = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+            byte[] combined = new byte[iv.length + encrypted.length];
+            System.arraycopy(iv, 0, combined, 0, iv.length);
+            System.arraycopy(encrypted, 0, combined, iv.length, encrypted.length);
+            return SENSITIVE_PREFIX + activeKeyId + ":" + Base64.getEncoder().encodeToString(combined);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Unable to encrypt sensitive field", ex);
+        }
+    }
+
+    public String decryptSensitive(String value) {
+        if (value == null || value.isBlank()) return value;
+        if (!value.startsWith(SENSITIVE_PREFIX)) return value;
+        try {
+            String payload = value.substring(SENSITIVE_PREFIX.length());
+            int separator = payload.indexOf(':');
+            if (separator <= 0) throw new IllegalArgumentException("missing sensitive key id");
+            String keyId = payload.substring(0, separator);
+            SecretKeySpec key = keys.get(keyId);
+            if (key == null) throw new IllegalStateException("sensitive encryption key is not configured: " + keyId);
+            return decrypt(payload.substring(separator + 1), key);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Unable to decrypt sensitive field", ex);
+        }
     }
 
     private String decrypt(String encoded, SecretKeySpec key) throws Exception {

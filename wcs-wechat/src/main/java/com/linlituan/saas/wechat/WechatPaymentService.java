@@ -47,8 +47,18 @@ public class WechatPaymentService {
         if (!"PENDING".equals(order.getStatus())) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_STATE", "当前订单状态不允许支付");
         }
+        if (order.getPayAmountCent() != null && order.getPayAmountCent() == 0) {
+            // WeChat rejects zero-value prepay orders. A fully discounted order is already paid
+            // once its inventory and benefits are confirmed, regardless of the selected mode.
+            orderService.pay(tenantId, orderId);
+            return Map.of("alreadyPaid", true, "orderId", orderId, "freeOrder", true);
+        }
+        if (order.getPayAmountCent() == null || order.getPayAmountCent() < 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "PAY_AMOUNT", "订单金额异常，无法发起支付");
+        }
         TenantWechatConfigService.RuntimeConfig config = tenantConfigs.runtime(tenantId);
-        if (config.mock()) {
+        boolean mockOrder = "WECHAT_MOCK".equals(order.getPaymentMode()) || "MOCK".equals(order.getPaymentMode());
+        if (mockOrder) {
             orderService.pay(tenantId, orderId);
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("mock", true);
@@ -61,18 +71,65 @@ public class WechatPaymentService {
             return result;
         }
         if (!environment.getProperty("app.wechat.real-payment-enabled", Boolean.class, false)
-                || !config.paymentEnabled()) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_DISABLED", "该租户未启用真实微信支付");
+                || !config.paymentEnabled() || config.mock()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_DISABLED",
+                    "该订单需使用微信支付，但商户尚未完成真实支付配置或开启收款");
         }
         Member member = members.findByIdAndTenantId(memberId, tenantId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
+        if (member.getOpenid() == null || member.getOpenid().isBlank() || member.getOpenid().startsWith("mock_")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PAY_OPENID",
+                    "当前账号为模拟登录身份，请用真实微信扫码登录后再支付");
+        }
         return paymentApi.createJsapi(tenantId, order, member.getOpenid());
+    }
+
+    /**
+     * Reconciles a PENDING order against WeChat's query API. Used by the manual "查询支付结果"
+     * button, payment result page polling, and the background anti-missing-callback worker.
+     */
+    public Map<String, Object> reconcilePending(Order order) {
+        if (!"PENDING".equals(order.getStatus())) {
+            return Map.of("orderId", order.getId(), "status", order.getStatus());
+        }
+        if (!"WECHAT".equals(order.getPaymentMode())) {
+            return Map.of("orderId", order.getId(), "status", order.getStatus());
+        }
+        TenantWechatConfigService.RuntimeConfig config = tenantConfigs.runtime(order.getTenantId());
+        if (!environment.getProperty("app.wechat.real-payment-enabled", Boolean.class, false)
+                || config.mchId() == null || config.mchId().isBlank()) {
+            return Map.of("orderId", order.getId(), "status", order.getStatus(), "skipped", true);
+        }
+        try {
+            WechatPaymentApi.QueryResponse query = paymentApi.query(order.getTenantId(), order.getOrderNo());
+            String tradeState = query.tradeState();
+            if ("SUCCESS".equals(tradeState)) {
+                if (query.totalCent() != order.getPayAmountCent()) {
+                    throw new ApiException(HttpStatus.BAD_GATEWAY, "PAY_AMOUNT", "微信支付金额与订单不符");
+                }
+                orderService.pay(order.getTenantId(), order.getId());
+                return Map.of("orderId", order.getId(), "status", "PAID");
+            }
+            if ("CLOSED".equals(tradeState) || "REVOKED".equals(tradeState) || "PAYERROR".equals(tradeState)) {
+                orderService.cancel(order.getTenantId(), order.getId(), "微信支付单已关闭");
+                return Map.of("orderId", order.getId(), "status", "CANCELLED", "tradeState", tradeState);
+            }
+            return Map.of("orderId", order.getId(), "status", order.getStatus(), "tradeState", tradeState);
+        } catch (ApiException ex) {
+            if (ex.getCode() != null && (ex.getCode().contains("ORDERNOTEXIST") || "ORDERNOTEXIST".equals(ex.getCode()))) {
+                return Map.of("orderId", order.getId(), "status", order.getStatus(), "tradeState", "NOT_FOUND");
+            }
+            throw ex;
+        }
     }
 
     public Map<String, Object> syncOrder(Long tenantId, Long memberId, Long orderId) {
         Order order = memberOrder(tenantId, memberId, orderId);
         if ("PAID".equals(order.getStatus())) {
             return Map.of("orderId", orderId, "status", "PAID", "alreadyPaid", true);
+        }
+        if ("MOCK".equals(order.getPaymentMode()) || "WECHAT_MOCK".equals(order.getPaymentMode())) {
+            return Map.of("orderId", orderId, "status", order.getStatus());
         }
         if ("CANCELLED".equals(order.getStatus()) && "WECHAT".equals(order.getPaymentMode())) {
             WechatPaymentApi.QueryResponse query = paymentApi.query(tenantId, order.getOrderNo());

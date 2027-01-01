@@ -1,6 +1,7 @@
 package com.linlituan.saas.community;
 
 import com.linlituan.saas.common.ApiException;
+import com.linlituan.saas.member.MemberRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,9 +11,11 @@ import java.util.List;
 @Service
 public class MemberAddressService {
     private final MemberAddressRepository addresses;
+    private final MemberRepository members;
 
-    public MemberAddressService(MemberAddressRepository addresses) {
+    public MemberAddressService(MemberAddressRepository addresses, MemberRepository members) {
         this.addresses = addresses;
+        this.members = members;
     }
 
     public List<CommunityDtos.AddressView> list(Long tenantId, Long memberId) {
@@ -22,6 +25,7 @@ public class MemberAddressService {
 
     @Transactional
     public CommunityDtos.AddressView create(Long tenantId, Long memberId, CommunityDtos.AddressRequest request) {
+        lockMember(tenantId, memberId);
         MemberAddress address = new MemberAddress();
         address.setTenantId(tenantId);
         address.setMemberId(memberId);
@@ -34,6 +38,7 @@ public class MemberAddressService {
     @Transactional
     public CommunityDtos.AddressView update(Long tenantId, Long memberId, Long id,
                                             CommunityDtos.AddressRequest request) {
+        lockMember(tenantId, memberId);
         MemberAddress address = addresses.findByIdAndTenantIdAndMemberId(id, tenantId, memberId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "收货地址不存在"));
         apply(address, request, false);
@@ -43,6 +48,7 @@ public class MemberAddressService {
 
     @Transactional
     public void delete(Long tenantId, Long memberId, Long id) {
+        lockMember(tenantId, memberId);
         MemberAddress address = addresses.findByIdAndTenantIdAndMemberId(id, tenantId, memberId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "收货地址不存在"));
         boolean wasDefault = Boolean.TRUE.equals(address.getIsDefault());
@@ -78,6 +84,11 @@ public class MemberAddressService {
                     item.setIsDefault(false);
                     addresses.save(item);
                 });
+    }
+
+    private void lockMember(Long tenantId, Long memberId) {
+        members.findByIdAndTenantIdForUpdate(memberId, tenantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
     }
 
     private boolean blank(String value) {

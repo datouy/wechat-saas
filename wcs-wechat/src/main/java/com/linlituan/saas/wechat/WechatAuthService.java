@@ -36,18 +36,25 @@ public class WechatAuthService {
     public WechatDtos.LoginResponse login(String tenantCode, String code) {
         Tenant tenant = tenantService.requireByCode(tenantCode);
         WechatGateway.CodeSession session = gateway.code2Session(tenant.getId(), code);
-        Member member = members.findByTenantIdAndOpenid(tenant.getId(), session.openid()).orElseGet(() -> {
+        Member member = members.findByTenantIdAndOpenid(tenant.getId(), session.openid()).orElse(null);
+        if (member == null) {
             quotas.assertMember(tenant.getId());
-            Member created = new Member();
-            created.setTenantId(tenant.getId());
-            created.setOpenid(session.openid());
-            created.setNickname("邻居" + session.openid().substring(Math.max(0, session.openid().length() - 4)));
-            created.setPhone("");
-            created.setPoints(0L);
-            created.setTotalSpentCent(0L);
-            created.setOrderCount(0);
-            return members.save(created);
-        });
+            // Quota checking locks the tenant row. Re-read with a current locking read after that
+            // wait: an ordinary SELECT under REPEATABLE READ keeps the pre-wait snapshot and would
+            // miss the member inserted by the request that just committed.
+            member = members.findByTenantIdAndOpenidForUpdate(tenant.getId(), session.openid()).orElse(null);
+        }
+        if (member == null) {
+            member = new Member();
+            member.setTenantId(tenant.getId());
+            member.setOpenid(session.openid());
+            member.setNickname("邻居" + session.openid().substring(Math.max(0, session.openid().length() - 4)));
+            member.setPhone("");
+            member.setPoints(0L);
+            member.setTotalSpentCent(0L);
+            member.setOrderCount(0);
+            member = members.save(member);
+        }
         String token = jwtService.issueMember(member.getId(), tenant.getId(), member.getOpenid(), member.getNickname());
         RefreshTokenService.Issued refresh = refreshTokens.issue("MEMBER", member.getId(), tenant.getId(), 0L);
         return new WechatDtos.LoginResponse(token, refresh.refreshToken(), jwtService.accessExpirationSeconds(),
@@ -60,7 +67,7 @@ public class WechatAuthService {
     public WechatDtos.RefreshResponse refresh(String refreshToken) {
         RefreshTokenService.Rotated rotated = refreshTokens.rotate(refreshToken, principal ->
                 "MEMBER".equals(principal.type()) && members.findByIdAndTenantId(
-                        principal.id(), principal.tenantId()).isPresent());
+                        principal.id(), principal.tenantId()).filter(member -> member.getClosedAt() == null).isPresent());
         Member member = members.findByIdAndTenantId(rotated.principal().id(), rotated.principal().tenantId())
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "REFRESH_INVALID", "登录状态已失效，请重新登录"));
         String token = jwtService.issueMember(member.getId(), member.getTenantId(), member.getOpenid(), member.getNickname());

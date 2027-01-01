@@ -57,6 +57,10 @@ public class ProductionSafetyVerifier implements ApplicationRunner {
         if (databasePassword.length() < 12 || "123456".equals(databasePassword)) {
             issues.add("数据库密码必须设置为至少 12 位的高强度值");
         }
+        String redisPassword = environment.getProperty("spring.data.redis.password", "");
+        if (redisPassword.length() < 16 || redisPassword.toLowerCase(Locale.ROOT).contains("replace")) {
+            issues.add("Redis 必须设置至少 16 位独立口令");
+        }
         String cors = environment.getProperty("app.cors.allowed-origins", "");
         if (cors.isBlank() || cors.contains("*")) {
             issues.add("CORS 必须配置明确来源，禁止通配符");

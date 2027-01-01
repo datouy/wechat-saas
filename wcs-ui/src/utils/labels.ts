@@ -19,6 +19,13 @@ const LABELS: Record<string, Record<string, string>> = {
     CANCELLED: '已取消',
     REFUNDED: '已退款'
   },
+  refundStatus: {
+    REQUESTED: '待提交',
+    SUBMITTING: '提交中',
+    PROCESSING: '退款处理中',
+    SUCCESS: '退款已到账',
+    FAILED: '退款失败'
+  },
   paymentMode: {
     WECHAT: '微信支付',
     WECHAT_MOCK: '模拟支付',
@@ -38,11 +45,14 @@ const LABELS: Record<string, Record<string, string>> = {
   },
   afterSaleStatus: {
     PENDING: '待商家处理',
-    APPROVED: '已同意',
+    APPROVED: '已同意（待执行）',
+    REFUNDING: '退款处理中',
+    REFUND_FAILED: '退款失败',
+    REFUNDED: '退款已到账',
     REJECTED: '已拒绝',
-    WAIT_RETURN: '待寄回',
-    RETURNING: '退货中',
-    RECEIVED: '商家已收货',
+    WAIT_RETURN: '待顾客寄回',
+    RETURNING: '待商家验收退货',
+    RECEIVED: '换货已收货',
     WAIT_EXCHANGE: '待换货',
     EXCHANGED: '已换货',
     CANCELLED: '已取消'

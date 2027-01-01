@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linlituan.saas.common.ApiException;
 import com.linlituan.saas.common.NotificationRequested;
 import com.linlituan.saas.member.MemberRepository;
+import com.linlituan.saas.member.PrivacyConsentService;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,14 +23,17 @@ public class NotificationCenterService {
     private final UnifiedNotificationRepository notifications;
     private final NotificationDeliveryRepository deliveries;
     private final MemberRepository members;
+    private final PrivacyConsentService privacy;
     private final ObjectMapper objectMapper;
 
     public NotificationCenterService(UnifiedNotificationRepository notifications,
                                      NotificationDeliveryRepository deliveries,
-                                     MemberRepository members, ObjectMapper objectMapper) {
+                                     MemberRepository members, PrivacyConsentService privacy,
+                                     ObjectMapper objectMapper) {
         this.notifications = notifications;
         this.deliveries = deliveries;
         this.members = members;
+        this.privacy = privacy;
         this.objectMapper = objectMapper;
     }
 
@@ -41,6 +45,9 @@ public class NotificationCenterService {
         }
         members.findByIdAndTenantId(request.memberId(), request.tenantId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "会员不存在"));
+        if (request.marketing() && !privacy.allows(request.tenantId(), request.memberId(), "marketing")) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "MARKETING_CONSENT", "会员未同意接收营销消息");
+        }
         UnifiedNotification notification = new UnifiedNotification();
         notification.setTenantId(request.tenantId());
         notification.setMemberId(request.memberId());
@@ -103,12 +110,9 @@ public class NotificationCenterService {
 
     @Transactional
     public void readAll(Long tenantId, Long memberId) {
-        List<UnifiedNotification> rows = notifications
-                .findTop100ByTenantIdAndMemberIdOrderByCreatedAtDesc(tenantId, memberId).stream()
-                .filter(item -> "UNREAD".equals(item.getStatus())).toList();
-        Instant now = Instant.now();
-        rows.forEach(item -> { item.setStatus("READ"); item.setReadAt(now); });
-        notifications.saveAll(rows);
+        // The list endpoints return only the newest 100 rows, but "read all" must cover every
+        // unread row. A bounded select left older notifications unread forever.
+        notifications.markAllRead(tenantId, memberId, Instant.now());
     }
 
     public List<DeliveryView> deliveries(Long tenantId) {
@@ -145,7 +149,7 @@ public class NotificationCenterService {
     }
 
     public record SendRequest(List<Long> memberIds, String eventCode, String title, String content,
-                              String pagePath, List<String> channels) { }
+                              String pagePath, List<String> channels, Boolean marketing) { }
     public record NotificationView(Long id, Long memberId, String eventCode, String title, String content,
                                    String pagePath, String status, Instant readAt, Instant createdAt,
                                    List<DeliveryView> deliveries) { }

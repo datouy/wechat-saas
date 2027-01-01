@@ -22,16 +22,10 @@ const client = axios.create({
 })
 
 let refreshPromise: Promise<string> | null = null
-const rawClient = axios.create({ baseURL: '/api', timeout: 15000 })
-
-function currentSessionHeaders(): Record<string, string> {
-  const refreshToken = localStorage.getItem('wechat_saas_refresh_token')
-  return refreshToken ? { 'X-Refresh-Token': refreshToken } : {}
-}
+const rawClient = axios.create({ baseURL: '/api', timeout: 15000, withCredentials: true })
 
 function saveTokens(result: TokenRefreshResult) {
   localStorage.setItem('wechat_saas_token', result.token)
-  localStorage.setItem('wechat_saas_refresh_token', result.refreshToken)
   window.dispatchEvent(new CustomEvent<TokenRefreshResult>('wechat-saas:tokens-refreshed', { detail: result }))
 }
 
@@ -46,13 +40,8 @@ function clearSession() {
 async function refreshAccessToken() {
   if (!refreshPromise) {
     refreshPromise = (async () => {
-      const refreshToken = localStorage.getItem('wechat_saas_refresh_token')
-      if (!refreshToken) {
-        clearSession()
-        throw new Error('登录状态已失效，请重新登录')
-      }
       try {
-        const response = await rawClient.post<ApiEnvelope<TokenRefreshResult>>('/auth/refresh', { refreshToken })
+        const response = await rawClient.post<ApiEnvelope<TokenRefreshResult>>('/auth/refresh')
         if (!response.data.success || !response.data.data) {
           clearSession()
           throw new Error(response.data.message || '登录状态已失效，请重新登录')
@@ -118,22 +107,20 @@ async function unwrap<T>(promise: Promise<{ data: ApiEnvelope<T> }>): Promise<T>
 export const api = {
   async login(tenantCode: string, username: string, password: string, mfaCode = '') {
     const result = await unwrap<LoginResult>(client.post('/auth/login', { tenantCode, username, password, mfaCode }))
-    saveTokens({ token: result.token, refreshToken: result.refreshToken, expiresIn: result.expiresIn })
+    saveTokens({ token: result.token, expiresIn: result.expiresIn })
     return result
   },
-  logout(refreshToken: string) {
-    return rawClient.post('/auth/logout', { refreshToken })
+  logout() {
+    return rawClient.post('/auth/logout')
   },
   sessions() {
-    return unwrap<AuthSessionRow[]>(client.get('/auth/sessions', { headers: currentSessionHeaders() }))
+    return unwrap<AuthSessionRow[]>(client.get('/auth/sessions'))
   },
   revokeSession(id: number) {
     return unwrap<void>(client.delete('/auth/sessions/' + id))
   },
   revokeOtherSessions() {
-    return unwrap<{ revoked: number }>(client.delete('/auth/sessions/others', {
-      headers: currentSessionHeaders()
-    }))
+    return unwrap<{ revoked: number }>(client.delete('/auth/sessions/others'))
   },
   mfaStatus() {
     return unwrap<{ enabled: boolean }>(client.get('/auth/mfa'))
@@ -191,8 +178,11 @@ export const api = {
   undoAdjustment(id: number) {
     return unwrap<InventoryAdjustmentRow>(client.post('/admin/inventory-adjustments/' + id + '/undo'))
   },
-  orders(params: { status?: string; page?: number; size?: number }) {
+  orders(params: { status?: string; keyword?: string; deliveryType?: string; page?: number; size?: number }) {
     return unwrap<PageResult<OrderPageRow>>(client.get('/admin/orders', { params }))
+  },
+  syncOrderPayment(id: number) {
+    return unwrap<OrderPageRow>(client.post('/admin/orders/' + id + '/sync-payment'))
   },
   orderDetail(id: number) {
     return unwrap<OrderDetailRow>(client.get('/admin/orders/' + id))
@@ -209,8 +199,8 @@ export const api = {
   cancelOrder(id: number, reason: string) {
     return unwrap<OrderPageRow>(client.post('/admin/orders/' + id + '/cancel', { reason }))
   },
-  refundOrder(id: number, amountCent: number | null, reason: string, idempotencyKey: string) {
-    return unwrap<RefundRow>(client.post('/admin/orders/' + id + '/refund', { amountCent, reason }, {
+  refundOrder(id: number, amountCent: number | null, reason: string, idempotencyKey: string, restoreStock?: boolean) {
+    return unwrap<RefundRow>(client.post('/admin/orders/' + id + '/refund', { amountCent, reason, restoreStock }, {
       headers: { 'Idempotency-Key': idempotencyKey }
     }))
   },
@@ -334,8 +324,8 @@ export const api = {
   issueTenantRenewalInvoice(tenantId: number, payload: { billingCycles: number; invoiceTitle?: string; taxNo?: string; email?: string }) {
     return unwrap<SubscriptionInvoice>(client.post('/platform/tenants/' + tenantId + '/subscription/invoices', payload))
   },
-  payTenantRenewalInvoice(tenantId: number, invoiceId: number, downloadUrl?: string) {
-    return unwrap<SubscriptionInvoice>(client.post('/platform/tenants/' + tenantId + '/subscription/invoices/' + invoiceId + '/pay', { downloadUrl }))
+  payTenantRenewalInvoice(tenantId: number, invoiceId: number, payload: { downloadUrl?: string; paymentChannel: string; paymentReference: string }) {
+    return unwrap<SubscriptionInvoice>(client.post('/platform/tenants/' + tenantId + '/subscription/invoices/' + invoiceId + '/pay', payload))
   },
   setTenantAutoRenew(tenantId: number, enabled: boolean) {
     return unwrap<TenantSubscription>(client.patch('/platform/tenants/' + tenantId + '/subscription/auto-renew', { enabled }))
@@ -388,6 +378,16 @@ export const api = {
   importWechatBill(date: string) {
     return unwrap<PaymentBillSummaryRow>(client.post('/admin/finance/wechat-bill/import', null, { params: { date } }))
   },
+  uploadWechatBill(file: File, date: string) {
+    const form = new FormData()
+    form.append('file', file)
+    return unwrap<PaymentBillSummaryRow>(client.post('/admin/finance/wechat-bill/import', form, {
+      params: { date }, timeout: 60000
+    }))
+  },
+  financeDiscrepancies(days = 30) {
+    return unwrap<import('../types').DiscrepancyOrderRow[]>(client.get('/admin/finance/reconciliation/discrepancies', { params: { days } }))
+  },
   wechatBillSummary(date: string) {
     return unwrap<PaymentBillSummaryRow>(client.get('/admin/finance/wechat-bill/summary', { params: { date } }))
   },
@@ -433,11 +433,17 @@ export const api = {
   afterSales() {
     return unwrap<Record<string, unknown>[]>(client.get('/admin/after-sales'))
   },
-  handleAfterSale(id: number, approved: boolean, note: string) {
-    return unwrap<Record<string, unknown>>(client.post('/admin/after-sales/' + id + '/handle', { approved, note }))
+  handleAfterSale(id: number, approved: boolean, note: string, restoreStock?: boolean) {
+    return unwrap<AfterSaleAdminRow>(client.post('/admin/after-sales/' + id + '/handle', { approved, note, restoreStock }))
   },
-  receiveAfterSaleReturn(id: number, note: string) {
-    return unwrap<AfterSaleAdminRow>(client.post('/admin/after-sales/' + id + '/receive-return', { note }))
+  retryAfterSaleRefund(id: number) {
+    return unwrap<AfterSaleAdminRow>(client.post('/admin/after-sales/' + id + '/retry-refund'))
+  },
+  retryOrderRefund(orderId: number, refundId: number) {
+    return unwrap<RefundRow>(client.post('/admin/orders/' + orderId + '/refunds/' + refundId + '/retry'))
+  },
+  receiveAfterSaleReturn(id: number, note: string, restoreStock?: boolean) {
+    return unwrap<AfterSaleAdminRow>(client.post('/admin/after-sales/' + id + '/receive-return', { note, restoreStock }))
   },
   shipAfterSaleExchange(id: number, company: string, trackingNo: string) {
     return unwrap<AfterSaleAdminRow>(client.post('/admin/after-sales/' + id + '/exchange-ship', { company, trackingNo }))
@@ -475,8 +481,8 @@ export const api = {
   bulkDeliver(rows: Array<{ orderId: number; company: string; trackingNo: string }>) {
     return unwrap<OrderPageRow[]>(client.post('/admin/orders/bulk-deliver', rows))
   },
-  async exportOrders(status?: string) {
-    const response = await client.get('/admin/orders/export.csv', { params: { status }, responseType: 'blob' })
+  async exportOrders(status?: string, keyword?: string, deliveryType?: string) {
+    const response = await client.get('/admin/orders/export.csv', { params: { status, keyword, deliveryType }, responseType: 'blob' })
     return response.data as Blob
   },
   reviews() {
@@ -493,6 +499,12 @@ export const api = {
   },
   replyServiceConversation(id: number, content: string) {
     return unwrap<Record<string, unknown>>(client.post('/admin/service-conversations/' + id + '/messages', { content }))
+  },
+  claimServiceConversation(id: number) {
+    return unwrap<ServiceConversationRow>(client.post('/admin/service-conversations/' + id + '/claim'))
+  },
+  closeServiceConversation(id: number) {
+    return unwrap<ServiceConversationRow>(client.post('/admin/service-conversations/' + id + '/close'))
   },
   invoices() {
     return unwrap<InvoiceRow[]>(client.get('/admin/invoices'))
@@ -566,13 +578,17 @@ export const api = {
   assets() {
     return unwrap<AssetRow[]>(client.get('/admin/assets'))
   },
-  uploadAsset(file: File) {
+  uploadAsset(file: File, visibility: 'PUBLIC' | 'PRIVATE' = 'PUBLIC') {
     const form = new FormData()
     form.append('file', file)
-    return unwrap<AssetRow>(client.post('/admin/assets', form))
+    return unwrap<AssetRow>(client.post('/admin/assets', form, { params: { visibility } }))
   },
   deleteAsset(id: number) {
     return unwrap<void>(client.delete('/admin/assets/' + id))
+  },
+  async privateAssetBlob(id: number) {
+    const response = await client.get<Blob>('/admin/assets/' + id + '/content', { responseType: 'blob' })
+    return response.data
   },
   marketingActivities() {
     return unwrap<MarketingActivityRow[]>(client.get('/admin/marketing-activities'))
@@ -614,10 +630,21 @@ export const api = {
     return unwrap<AnalyticsReportRow>(client.get('/admin/analytics/business', { params: { days } }))
   },
   wechatConfig() {
-    return unwrap<Record<string, unknown>>(client.get('/admin/wechat-config'))
+    return unwrap<import('../types').WechatConfigView>(client.get('/admin/wechat-config'))
   },
   updateWechatConfig(payload: Record<string, unknown>) {
-    return unwrap<Record<string, unknown>>(client.put('/admin/wechat-config', payload))
+    return unwrap<import('../types').WechatConfigView>(client.put('/admin/wechat-config', payload))
+  },
+  probeWechatConfig() {
+    return unwrap<{ localPassed: boolean; wechatReachable: boolean; successMessage: string | null; errorMessage: string | null; serverPublicIp: string | null }>(
+      client.post('/admin/wechat-config/probe')
+    )
+  },
+  updatePickupPoint(id: number, payload: Record<string, unknown>) {
+    return unwrap<Record<string, unknown>>(client.put('/admin/community/pickup-points/' + id, payload))
+  },
+  updateCommunity(id: number, payload: Record<string, unknown>) {
+    return unwrap<Record<string, unknown>>(client.put('/admin/community/communities/' + id, payload))
   }
 }
 
